@@ -6,51 +6,50 @@ import { loadActiveSession, saveActiveSession, upsertQueueEntry } from "@/lib/re
 import { finalizeSession } from "@/lib/api";
 import RedFlagBanner from "@/components/RedFlagBanner";
 
-const GENERAL_QUICK_CHIPS = [
-  { en: "Severe headache since 2 days", hi: "2 दिनों से तेज सिरदर्द", ta: "2 நாட்களாக கடுமையான தலைவலி" },
-  { en: "High fever with chills", hi: "ठंड के साथ तेज बुखार", ta: "குளிருடன் கூடிய அதிக காய்ச்சல்" },
-  { en: "Chest heaviness and sweating", hi: "सीने में भारीपन और पसीना", ta: "நெஞ்சு பாரம் மற்றும் வியர்வை" },
-  { en: "Stomach pain and nausea", hi: "पेट दर्द और जी मिचलाना", ta: "வயிற்று வலி மற்றும் குமட்டல்" },
-  { en: "Persistent cough and cold", hi: "लगातार खांसी और जुकाम", ta: "தொடர் இருமல் மற்றும் சளி" },
-  { en: "Shortness of breath / difficulty breathing", hi: "सांस लेने में तकलीफ", ta: "மூச்சுத்திணறல் / சுவாசிப்பதில் சிரமம்" },
-  { en: "Body ache and extreme fatigue", hi: "बदन दर्द और अत्यधिक थकान", ta: "உடல் வலி மற்றும் அதிக சோர்வு" },
-  { en: "Pain is mild to moderate (4-5/10)", hi: "दर्द हल्का से मध्यम है (4-5/10)", ta: "வலி மிதமானது (4-5/10)" },
-  { en: "Pain is very severe (8-9/10)", hi: "दर्द बहुत तेज है (8-9/10)", ta: "வலி மிகவும் தீவிரமானது (8-9/10)" },
-  { en: "Started suddenly today", hi: "आज अचानक शुरू हुआ", ta: "இன்று திடீரென தொடங்கியது" },
-  { en: "No other previous illnesses", hi: "कोई पुरानी बीमारी नहीं है", ta: "முந்தைய பிற நோய்கள் எதுவும் இல்லை" },
-  { en: "No known drug allergies", hi: "दवाओं से कोई एलर्जी नहीं", ta: "மருந்து ஒவ்வாமை எதுவும் இல்லை" },
+function stripAiEcho(patientText, lastAiQuestion) {
+  if (!patientText) return "";
+  if (!lastAiQuestion) return patientText.trim();
+  const pNorm = patientText.toLowerCase().replace(/[^a-z0-9\s]/gi, " ").replace(/\s+/g, " ").trim();
+  const aiNorm = lastAiQuestion.toLowerCase().replace(/[^a-z0-9\s]/gi, " ").replace(/\s+/g, " ").trim();
+  if (!pNorm) return "";
+  if (aiNorm.includes(pNorm) || pNorm === aiNorm) return "";
+  const aiWords = aiNorm.split(" ");
+  const pWords = pNorm.split(" ");
+  const origWords = patientText.trim().split(/\s+/);
+  let matchCount = 0;
+  for (let i = 0; i < Math.min(aiWords.length, pWords.length); i++) {
+    if (aiWords[i] === pWords[i]) matchCount++;
+    else break;
+  }
+  if (matchCount >= 3) {
+    return origWords.length > matchCount ? origWords.slice(matchCount).join(" ").trim() : "";
+  }
+  return patientText.trim();
+}
+
+const GENERAL_CHIPS = [
+  { en: "Severe headache since 2 days", hi: "2 dinon se tej sirdard", ta: "2 natkalaga katumaiyana talaivali" },
+  { en: "High fever with chills", hi: "thand ke saath tez bukhar", ta: "kulirutan kutiya athika kaichal" },
+  { en: "Chest heaviness and sweating", hi: "seene mein bharipan aur paseena", ta: "nenju param matrum viyarvai" },
+  { en: "Stomach pain and nausea", hi: "pet dard aur ji michlana", ta: "vayiru vali matrum kumatal" },
+  { en: "Persistent cough and cold", hi: "lagatar khansi aur jukam", ta: "todar irumal matrum sali" },
+  { en: "Shortness of breath", hi: "saans lene mein taklif", ta: "mucchuthinral" },
+  { en: "Body ache and fatigue", hi: "badan dard aur thakan", ta: "udal vali matrum sorvu" },
+  { en: "Started suddenly today", hi: "aaj achanak shuru hua", ta: "inru titirena thonangiyathu" },
+  { en: "No previous illnesses", hi: "koi purani bimari nahin", ta: "munthaya noykal illai" },
+  { en: "No drug allergies", hi: "dawaaon se koi allergy nahin", ta: "marunthu ovvamai illai" },
 ];
 
-const AYUSH_QUICK_CHIPS = [
-  { en: "Good appetite & smooth digestion", hi: "अच्छी भूख और सही पाचन", ta: "நல்ல பசி மற்றும் சீரான செரிமானம்" },
-  { en: "Frequent acidity, gas or bloating", hi: "बार-बार गैस या एसिडिटी", ta: "அடிக்கடி வாயு அல்லது அசிடிட்டி" },
-  { en: "Regular daily bowel movements", hi: "रोज़ाना पेट ठीक से साफ होता है", ta: "தினசரி மலம் சீராக கழிகிறது" },
-  { en: "Tendency for hard stools / constipation", hi: "कब्ज या कठोर मल की समस्या", ta: "மலச்சிக்கல் / கடின மலம்" },
-  { en: "Sensitive to cold, naturally dry skin", hi: "ठंड ज्यादा लगती है, रूखी त्वचा", ta: "குளிர் அதிகம் உணர்வேன், உலர் சருமம்" },
-  { en: "Sensitive to heat, warm body & sweaty", hi: "गर्मी ज्यादा लगती है, पसीना आता है", ta: "வெப்பம் அதிகம் தாங்காது, வியர்க்கும்" },
-  { en: "Sound sleep (7-8 hrs), wake up fresh", hi: "अच्छी नींद, सुबह ताजगी", ta: "ஆழ்ந்த தூக்கம், காலையில் புத்துணர்ச்சி" },
-  { en: "Disturbed sleep / wake up tired", hi: "कच्ची नींद, सुबह थकान", ta: "தடைபட்ட தூக்கம், சோர்வு" },
-  { en: "Good stamina, exercise regularly", hi: "अच्छी ताकत, रोज़ाना व्यायाम", ta: "நல்ல உடல் வலிமை, உடற்பயிற்சி" },
-  { en: "Get fatigued quickly with light work", hi: "हल्के काम से जल्दी थकान", ta: "லேசான வேலைக்கே சீக்கிரம் சோர்வு" },
-  { en: "Calm & emotionally stable", hi: "शांत स्वभाव और धैर्य", ta: "அமைதியான மனநிலை" },
-  { en: "Prone to worry, anxiety or anger", hi: "तनाव या जल्दी गुस्सा", ta: "அதிக கவலை அல்லது கோபம்" },
-  { en: "Slender / lean frame", hi: "पतला शरीर / कम वजन", ta: "மெலிந்த உடல் அமைப்பு" },
-  { en: "Medium balanced frame", hi: "मध्यम संतुलित शरीर", ta: "நடுத்தர உடல் அமைப்பு" },
-  { en: "Broad / heavy frame", hi: "चौड़ा / भारी शरीर", ta: "பருமன் / அகன்ற உடல் அமைப்பு" },
-  { en: "No major past illness or allergy", hi: "कोई पुरानी बीमारी या एलर्जी नहीं", ta: "முந்தைய நோய்கள் அல்லது ஒவ்வாமை இல்லை" },
-];
-
-const AYUSH_DOMAINS = [
-  { en: "1. Symptoms & Changes", hi: "1. लक्षण और बदलाव", ta: "1. அறிகுறிகள் & மாற்றங்கள்" },
-  { en: "2. Hunger & Digestion", hi: "2. भूख और पाचन", ta: "2. பசி & செரிமானம்" },
-  { en: "3. Stool & Bowels", hi: "3. पेट और मल त्याग", ta: "3. மலம் & வயிறு" },
-  { en: "4. Body Nature", hi: "4. शारीरिक प्रकृति", ta: "4. உடல் இயல்பு" },
-  { en: "5. Food & Diet", hi: "5. आहार और खान-पान", ta: "5. உணவுப் பழக்கம்" },
-  { en: "6. Sleep & Routine", hi: "6. नींद और दिनचर्या", ta: "6. தூக்கம் & வழக்கம்" },
-  { en: "7. Physical Strength", hi: "7. शारीरिक ताकत", ta: "7. உடல் வலிமை" },
-  { en: "8. Stress & Emotions", hi: "8. तनाव और मानसिक स्थिति", ta: "8. மன அமைதி" },
-  { en: "9. Body Build", hi: "9. शारीरिक बनावट", ta: "9. உடல் அமைப்பு" },
-  { en: "10. Lifestyle & Habits", hi: "10. दिनचर्या और आदतें", ta: "10. பழக்கவழக்கங்கள்" },
+const AYUSH_CHIPS = [
+  { en: "Good appetite and digestion", hi: "achchhi bhukh aur pachan", ta: "nalla pasi matrum serimaanam" },
+  { en: "Frequent acidity or gas", hi: "baar-baar acidity ya gas", ta: "atikatati asititi allatu vayu" },
+  { en: "Regular bowel movements", hi: "rozana pet theek se saaf", ta: "thinasari malam seerakkazhigirathu" },
+  { en: "Constipation tendency", hi: "kabj ki samasya", ta: "malasikkhal" },
+  { en: "Sensitive to cold dry skin", hi: "thand zyada lagti hai rukhi tvacha", ta: "kulir athikam ulra carunam" },
+  { en: "Feel warm and tend to sweat", hi: "garmi zyada paseena aata hai", ta: "veppam athikam viyarkkum" },
+  { en: "Sound sleep feel fresh", hi: "achchhi neend subah tazgi", ta: "azhntha thukam puthunarchi" },
+  { en: "Disturbed sleep wake tired", hi: "kachchi neend thakan", ta: "thataipattatukam sorvu" },
+  { en: "No major past illness", hi: "koi purani bimari nahin", ta: "munthaya pira noykal illai" },
 ];
 
 export default function LiveInterviewPage() {
@@ -58,143 +57,292 @@ export default function LiveInterviewPage() {
   const [sessionId, setSessionId] = useState(null);
   const [language, setLanguage] = useState("en");
   const [department, setDepartment] = useState("GENERAL_MEDICINE");
-  const [messages, setMessages] = useState([]);
-  const [input, setInput] = useState("");
   const [redFlags, setRedFlags] = useState([]);
   const [complete, setComplete] = useState(false);
   const [isFinalizing, setIsFinalizing] = useState(false);
   const [error, setError] = useState(null);
-
-  // Live Assistant UI states
   const [liveState, setLiveState] = useState("CONNECTING");
-  const [patientTranscript, setPatientTranscript] = useState("");
+  const [waveLevel, setWaveLevel] = useState(0);
 
-  // Refs
-  const bottomRef = useRef(null);
+  // Chatbot State
+  const [messages, setMessages] = useState([]);
+  const [inputText, setInputText] = useState("");
+  const [interimSpeech, setInterimSpeech] = useState("");
+  const [isMuted, setIsMuted] = useState(false);
+  const [micEnabled, setMicEnabled] = useState(true);
+  const [dynamicChips, setDynamicChips] = useState(null);
+  const [capturedDetails, setCapturedDetails] = useState(null);
+  const [showDetailsPanel, setShowDetailsPanel] = useState(false);
+
   const wsRef = useRef(null);
   const audioCtxRef = useRef(null);
   const micStreamRef = useRef(null);
-  const processorRef = useRef(null);
+  const analyserRef = useRef(null);
   const activeSourcesRef = useRef([]);
   const isAiSpeakingRef = useRef(false);
+  const isThinkingRef = useRef(false);
   const nextPlayTimeRef = useRef(0);
   const speechRecRef = useRef(null);
   const speechTimerRef = useRef(null);
+  const recRestartTimerRef = useRef(null);
+  const ttsSafetyTimerRef = useRef(null);
+  const ttsDelayTimerRef = useRef(null);
+  const activeUtteranceRef = useRef(null);
   const lastSpokenTextRef = useRef("");
   const completeRef = useRef(false);
   const sessionIdRef = useRef(null);
   const micStoppedRef = useRef(false);
-  // Tracks whether the previous AI turn ended — when true, next ai_text_chunk starts a NEW bubble
-  const aiTurnCompleteRef = useRef(true);
+  const greetingSpokenRef = useRef(false);
+  const lastAiTextRef = useRef("");
+  const waveTimerRef = useRef(null);
+  const chatBottomRef = useRef(null);
+  const isMutedRef = useRef(false);
+  const languageRef = useRef("en");
+  const micEnabledRef = useRef(true);
 
-  // ─── Audio: Interrupt Playback ───────────────────────────────────────────────
-  const interruptPlayback = useCallback(() => {
-    activeSourcesRef.current.forEach((src) => {
-      try { src.stop(); src.disconnect(); } catch (_) {}
-    });
-    activeSourcesRef.current = [];
-    isAiSpeakingRef.current = false;
-    nextPlayTimeRef.current = 0;
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
 
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+  useEffect(() => {
+    micEnabledRef.current = micEnabled;
+  }, [micEnabled]);
+
+  useEffect(() => {
+    isMutedRef.current = isMuted;
+    if (isMuted && typeof window !== "undefined" && "speechSynthesis" in window) {
+      if (ttsSafetyTimerRef.current) clearTimeout(ttsSafetyTimerRef.current);
+      if (ttsDelayTimerRef.current) clearTimeout(ttsDelayTimerRef.current);
       window.speechSynthesis.cancel();
+      activeUtteranceRef.current = null;
+      isAiSpeakingRef.current = false;
+      if (!completeRef.current && !isThinkingRef.current) {
+        setLiveState("LISTENING");
+        if (speechRecRef.current && !micStoppedRef.current && micEnabledRef.current) {
+          try { speechRecRef.current.start(); } catch (_) {}
+        }
+      }
     }
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: "interrupted" }));
+  }, [isMuted]);
+
+  // Ensure browser voices are loaded
+  useEffect(() => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
+      window.speechSynthesis.getVoices();
     }
-    setLiveState("INTERRUPTED");
-    setTimeout(() => setLiveState("LISTENING"), 300);
   }, []);
 
-  // ─── Audio: Ensure Active AudioContext ───────────────────────────────────────
-  const ensureAudioContext = useCallback(() => {
-    if (typeof window === "undefined") return null;
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
-      audioCtxRef.current = new AudioCtx();
+  // Real-time microphone RMS wave visualizer timer
+  useEffect(() => {
+    if (liveState === "LISTENING") {
+      const dataBuf = analyserRef.current ? new Uint8Array(analyserRef.current.fftSize) : null;
+      waveTimerRef.current = setInterval(() => {
+        if (analyserRef.current && dataBuf) {
+          analyserRef.current.getByteTimeDomainData(dataBuf);
+          let sumSq = 0;
+          for (let i = 0; i < dataBuf.length; i++) {
+            const norm = (dataBuf[i] - 128) / 128;
+            sumSq += norm * norm;
+          }
+          const rms = Math.sqrt(sumSq / dataBuf.length);
+          setWaveLevel(Math.min(1, Math.max(0.12, rms * 5.5)));
+        } else {
+          setWaveLevel(0.18 + Math.random() * 0.25);
+        }
+      }, 75);
+    } else {
+      clearInterval(waveTimerRef.current);
+      setWaveLevel(liveState === "SPEAKING" ? 1 : 0);
     }
-    const ctx = audioCtxRef.current;
-    if (ctx.state === "suspended") {
-      ctx.resume().catch(() => {});
-    }
-    return ctx;
-  }, []);
+    return () => clearInterval(waveTimerRef.current);
+  }, [liveState]);
 
-  // ─── Audio: Stop Microphone ─────────────────────────────────────────────────
-  const stopLiveMicrophone = useCallback(() => {
-    micStoppedRef.current = true;
-    if (speechTimerRef.current) clearTimeout(speechTimerRef.current);
+  // Auto-scroll chat to bottom
+  useEffect(() => {
+    chatBottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, interimSpeech, liveState]);
+
+  const resumeSpeechRecognition = useCallback(() => {
+    if (completeRef.current || micStoppedRef.current || !micEnabledRef.current || isAiSpeakingRef.current || isThinkingRef.current) {
+      return;
+    }
     if (speechRecRef.current) {
-      try { speechRecRef.current.stop(); } catch (_) {}
-      speechRecRef.current = null;
+      try {
+        speechRecRef.current.start();
+      } catch (_) {}
     }
-    if (processorRef.current) {
-      try { processorRef.current.disconnect(); } catch (_) {}
-      processorRef.current = null;
-    }
-    if (micStreamRef.current) {
-      micStreamRef.current.getTracks().forEach((t) => t.stop());
-      micStreamRef.current = null;
-    }
-    setLiveState("CONNECTED");
   }, []);
 
-  // ─── Audio: Play 24kHz PCM chunk with jitter buffer ──────────────────────────
-  const playPcmChunk = useCallback((base64Data, sampleRate = 24000) => {
-    if (typeof window === "undefined") return;
+  // Speak AI responses aloud automatically in patient's selected language, then auto-resume mic
+  const speakAi = useCallback((text) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    if (!text || !text.trim()) return;
+
+    const clean = text.replace(/[*_#`~]/g, "").trim();
+    if (!clean) return;
+    lastAiTextRef.current = clean;
+
+    if (isMutedRef.current) {
+      isAiSpeakingRef.current = false;
+      isThinkingRef.current = false;
+      if (!completeRef.current) {
+        setLiveState("LISTENING");
+        setTimeout(resumeSpeechRecognition, 250);
+      }
+      return;
+    }
+
     try {
-      const binary = atob(base64Data);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      if (ttsSafetyTimerRef.current) clearTimeout(ttsSafetyTimerRef.current);
+      if (ttsDelayTimerRef.current) clearTimeout(ttsDelayTimerRef.current);
+      if (speechTimerRef.current) clearTimeout(speechTimerRef.current);
+      if (recRestartTimerRef.current) clearTimeout(recRestartTimerRef.current);
 
-      const pcm16 = new Int16Array(bytes.buffer);
-      const float32 = new Float32Array(pcm16.length);
-      for (let i = 0; i < pcm16.length; i++) float32[i] = pcm16[i] / 32768.0;
-
-      const ctx = ensureAudioContext();
-      if (!ctx) return;
-
-      const buf = ctx.createBuffer(1, float32.length, sampleRate);
-      buf.getChannelData(0).set(float32);
-
-      const source = ctx.createBufferSource();
-      source.buffer = buf;
-      source.connect(ctx.destination);
-
-      const now = ctx.currentTime;
-      nextPlayTimeRef.current = Math.max(now, nextPlayTimeRef.current);
-      source.start(nextPlayTimeRef.current);
-      nextPlayTimeRef.current += buf.duration;
-      activeSourcesRef.current.push(source);
+      isThinkingRef.current = false;
       isAiSpeakingRef.current = true;
       setLiveState("SPEAKING");
 
-      source.onended = () => {
-        activeSourcesRef.current = activeSourcesRef.current.filter((s) => s !== source);
-        if (activeSourcesRef.current.length === 0) {
+      // Stop mic recognition before speaking so AI voice never echoes into patient turn
+      if (speechRecRef.current) {
+        try { speechRecRef.current.abort(); } catch (_) {}
+      }
+      lastSpokenTextRef.current = "";
+      setInterimSpeech("");
+
+      window.speechSynthesis.cancel();
+
+      const finishSpeaking = () => {
+        if (ttsSafetyTimerRef.current) clearTimeout(ttsSafetyTimerRef.current);
+        activeUtteranceRef.current = null;
+        setTimeout(() => {
           isAiSpeakingRef.current = false;
-          nextPlayTimeRef.current = 0;
-          setLiveState("LISTENING");
-        }
+          lastSpokenTextRef.current = "";
+          if (!completeRef.current) {
+            setLiveState("LISTENING");
+            resumeSpeechRecognition();
+          } else {
+            setLiveState("DISCONNECTED");
+          }
+        }, 350);
       };
+
+      // Small 60ms delay after cancel() prevents Chrome from silently dropping the utterance
+      ttsDelayTimerRef.current = setTimeout(() => {
+        if (isMutedRef.current) {
+          finishSpeaking();
+          return;
+        }
+        const utterance = new SpeechSynthesisUtterance(clean);
+        activeUtteranceRef.current = utterance;
+
+        const curLang = languageRef.current || "en";
+        if (curLang.startsWith("hi")) utterance.lang = "hi-IN";
+        else if (curLang.startsWith("ta")) utterance.lang = "ta-IN";
+        else utterance.lang = "en-IN";
+
+        const voices = window.speechSynthesis.getVoices() || [];
+        if (voices.length > 0) {
+          const langPrefix = utterance.lang.slice(0, 2).toLowerCase();
+          const match =
+            voices.find((v) => v.lang && v.lang.toLowerCase() === utterance.lang.toLowerCase()) ||
+            voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(langPrefix));
+          if (match) utterance.voice = match;
+        }
+
+        utterance.rate = 0.98;
+        utterance.pitch = 1.0;
+        utterance.onstart = () => {
+          isAiSpeakingRef.current = true;
+          setLiveState("SPEAKING");
+        };
+        utterance.onend = finishSpeaking;
+        utterance.onerror = finishSpeaking;
+
+        // Safety timeout in case browser TTS hangs without firing onend
+        const estMs = Math.max(4500, Math.min(20000, clean.length * 115));
+        ttsSafetyTimerRef.current = setTimeout(() => {
+          if (isAiSpeakingRef.current) {
+            try { window.speechSynthesis.cancel(); } catch (_) {}
+            finishSpeaking();
+          }
+        }, estMs);
+
+        window.speechSynthesis.speak(utterance);
+      }, 60);
     } catch (err) {
-      console.error("[Audio Playback Error]:", err);
+      console.warn("[SpeechSynthesis Error]:", err);
+      isAiSpeakingRef.current = false;
+      if (!completeRef.current) {
+        setLiveState("LISTENING");
+        resumeSpeechRecognition();
+      }
     }
-  }, [ensureAudioContext]);
+  }, [resumeSpeechRecognition]);
 
-  // ─── Submit patient turn → Backend ────────────────────────────────────────────
+  const interruptPlayback = useCallback(() => {
+    activeSourcesRef.current.forEach((src) => { try { src.stop(); src.disconnect(); } catch (_) {} });
+    activeSourcesRef.current = [];
+    if (ttsSafetyTimerRef.current) clearTimeout(ttsSafetyTimerRef.current);
+    if (ttsDelayTimerRef.current) clearTimeout(ttsDelayTimerRef.current);
+    activeUtteranceRef.current = null;
+    isAiSpeakingRef.current = false;
+    nextPlayTimeRef.current = 0;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "interrupted" }));
+    }
+  }, []);
+
+  const ensureAudioContext = useCallback(() => {
+    if (typeof window === "undefined") return null;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!audioCtxRef.current || audioCtxRef.current.state === "closed") audioCtxRef.current = new AudioCtx();
+    const ctx = audioCtxRef.current;
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    return ctx;
+  }, []);
+
+  const stopLiveMicrophone = useCallback(() => {
+    micStoppedRef.current = true;
+    if (speechTimerRef.current) clearTimeout(speechTimerRef.current);
+    if (recRestartTimerRef.current) clearTimeout(recRestartTimerRef.current);
+    if (speechRecRef.current) { try { speechRecRef.current.abort(); } catch (_) {} speechRecRef.current = null; }
+    analyserRef.current = null;
+    if (micStreamRef.current) { micStreamRef.current.getTracks().forEach((t) => t.stop()); micStreamRef.current = null; }
+  }, []);
+
+  // Commit a user response into the chatbot conversation and send to backend
   const commitPatientTurn = useCallback((text) => {
-    const trimmed = (text || "").trim();
-    if (!trimmed) return;
-
+    const cleaned = stripAiEcho(text, lastAiTextRef.current);
+    const trimmed = (cleaned || text || "").trim();
+    if (!trimmed || trimmed.length < 2) {
+      lastSpokenTextRef.current = "";
+      setInterimSpeech("");
+      return;
+    }
     ensureAudioContext();
-
+    if (speechTimerRef.current) clearTimeout(speechTimerRef.current);
+    if (recRestartTimerRef.current) clearTimeout(recRestartTimerRef.current);
     if (isAiSpeakingRef.current) interruptPlayback();
 
-    setMessages((m) => [...m, { role: "patient", text: trimmed }]);
-    setInput("");
-    setPatientTranscript("");
+    // Pause recognition while AI processes & responds
+    isThinkingRef.current = true;
+    if (speechRecRef.current) {
+      try { speechRecRef.current.abort(); } catch (_) {}
+    }
+
     lastSpokenTextRef.current = "";
+    setInterimSpeech("");
+
+    // Add user message to chatbot feed
+    const userMsg = {
+      id: "usr-" + Date.now(),
+      sender: "user",
+      text: trimmed,
+      time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    };
+    setMessages((prev) => [...prev, userMsg]);
     setLiveState("THINKING");
 
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -202,147 +350,161 @@ export default function LiveInterviewPage() {
     }
   }, [interruptPlayback, ensureAudioContext]);
 
-  // ─── Resample to 16kHz PCM ────────────────────────────────────────────────────
-  const resampleTo16kPcm = useCallback((inputBuf, inputRate) => {
-    const ratio = inputRate / 16000;
-    const newLen = Math.floor(inputBuf.length / ratio);
-    const out = new Int16Array(newLen);
-    for (let i = 0; i < newLen; i++) {
-      const s = Math.max(-1, Math.min(1, inputBuf[Math.floor(i * ratio)]));
-      out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
-    }
-    const bytes = new Uint8Array(out.buffer);
-    let bin = "";
-    for (let i = 0; i < bytes.byteLength; i++) bin += String.fromCharCode(bytes[i]);
-    return btoa(bin);
-  }, []);
+  const handleSendText = useCallback(() => {
+    if (!inputText.trim()) return;
+    const text = inputText.trim();
+    setInputText("");
+    commitPatientTurn(text);
+  }, [inputText, commitPatientTurn]);
 
-  // ─── Start Microphone ─────────────────────────────────────────────────────────
   const startLiveMicrophone = useCallback(async () => {
     if (typeof window === "undefined") return;
     micStoppedRef.current = false;
     try {
-      if (micStreamRef.current) {
-        micStreamRef.current.getTracks().forEach((t) => t.stop());
-        micStreamRef.current = null;
-      }
-      if (speechRecRef.current) {
-        try { speechRecRef.current.stop(); } catch (_) {}
-        speechRecRef.current = null;
-      }
-
+      if (micStreamRef.current) { micStreamRef.current.getTracks().forEach((t) => t.stop()); micStreamRef.current = null; }
+      if (speechRecRef.current) { try { speechRecRef.current.abort(); } catch (_) {} speechRecRef.current = null; }
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, sampleRate: 16000 },
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         video: false,
       });
       micStreamRef.current = stream;
-
       const ctx = ensureAudioContext();
-      if (!ctx) return;
+      if (ctx) {
+        const src = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        src.connect(analyser);
+        analyserRef.current = analyser;
+      }
 
-      const src = ctx.createMediaStreamSource(stream);
-      const proc = ctx.createScriptProcessor(4096, 1, 1);
-      processorRef.current = proc;
-
-      proc.onaudioprocess = (e) => {
-        if (isAiSpeakingRef.current || micStoppedRef.current) return;
-        const pcm = resampleTo16kPcm(e.inputBuffer.getChannelData(0), ctx.sampleRate);
-        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-          wsRef.current.send(JSON.stringify({ type: "audio_pcm_chunk", data: pcm }));
-        }
-      };
-      src.connect(proc);
-      proc.connect(ctx.destination);
-
-      // Web Speech Recognition configured to patient's language
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (SR) {
         const rec = new SR();
         rec.continuous = true;
         rec.interimResults = true;
-        rec.lang = language.startsWith("hi") ? "hi-IN" : language.startsWith("ta") ? "ta-IN" : "en-IN";
+        const curLang = languageRef.current || "en";
+        rec.lang = curLang.startsWith("hi") ? "hi-IN" : curLang.startsWith("ta") ? "ta-IN" : "en-IN";
 
         rec.onresult = (e) => {
-          if (isAiSpeakingRef.current || micStoppedRef.current) return;
-
-          let interim = "";
-          let final = "";
-          for (let i = e.resultIndex; i < e.results.length; i++) {
-            const chunk = e.results[i][0].transcript;
-            if (e.results[i].isFinal) final += chunk;
-            else interim += chunk;
+          if (isAiSpeakingRef.current || isThinkingRef.current || micStoppedRef.current || completeRef.current) {
+            try { rec.abort(); } catch (_) {}
+            return;
           }
-
-          const cur = (final || interim).trim();
+          let fullUtterance = "";
+          let lastIsFinal = false;
+          for (let i = 0; i < e.results.length; i++) {
+            fullUtterance += e.results[i][0].transcript + " ";
+            if (i === e.results.length - 1) lastIsFinal = !!e.results[i].isFinal;
+          }
+          const raw = fullUtterance.trim();
+          if (!raw) return;
+          const cur = stripAiEcho(raw, lastAiTextRef.current);
           if (!cur) return;
 
-          setPatientTranscript(cur);
-          setInput(cur);
+          setInterimSpeech(cur);
           lastSpokenTextRef.current = cur;
-
-          if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-            wsRef.current.send(JSON.stringify({ type: "interim_transcript", text: cur }));
-          }
-
           if (speechTimerRef.current) clearTimeout(speechTimerRef.current);
 
-          if (final.trim().length > 1) {
-            commitPatientTurn(final.trim());
-          } else {
-            speechTimerRef.current = setTimeout(() => {
-              const pending = lastSpokenTextRef.current.trim();
-              if (pending.length > 1) commitPatientTurn(pending);
-            }, 400);
-          }
+          const pauseMs = lastIsFinal ? 950 : 1450;
+          speechTimerRef.current = setTimeout(() => {
+            const pending = stripAiEcho(lastSpokenTextRef.current, lastAiTextRef.current).trim();
+            if (pending.length >= 2 && !isAiSpeakingRef.current && !isThinkingRef.current) {
+              commitPatientTurn(pending);
+            }
+          }, pauseMs);
         };
 
         rec.onerror = (e) => {
-          if (e.error === "no-speech" && !completeRef.current && !micStoppedRef.current) {
-            try { rec.start(); } catch (_) {}
+          if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+            setMicEnabled(false);
+            micStoppedRef.current = true;
+            return;
           }
         };
+
         rec.onend = () => {
-          if (!completeRef.current && !micStoppedRef.current) {
-            try { rec.start(); } catch (_) {}
+          if (!completeRef.current && !micStoppedRef.current && micEnabledRef.current && !isAiSpeakingRef.current && !isThinkingRef.current) {
+            if (recRestartTimerRef.current) clearTimeout(recRestartTimerRef.current);
+            recRestartTimerRef.current = setTimeout(() => {
+              if (!completeRef.current && !micStoppedRef.current && micEnabledRef.current && !isAiSpeakingRef.current && !isThinkingRef.current) {
+                try { rec.start(); } catch (_) {}
+              }
+            }, 220);
           }
         };
 
         speechRecRef.current = rec;
-        rec.start();
+        if (!isAiSpeakingRef.current && !isThinkingRef.current) {
+          try { rec.start(); } catch (_) {}
+        }
       }
-
       setError(null);
-      setLiveState("LISTENING");
+      if (!isAiSpeakingRef.current && !isThinkingRef.current) {
+        setLiveState("LISTENING");
+      }
     } catch (err) {
       console.warn("Mic access:", err.message);
-      setError("Microphone permission denied or not supported. You can still type below.");
       setLiveState("CONNECTED");
     }
-  }, [language, resampleTo16kPcm, commitPatientTurn, ensureAudioContext]);
+  }, [commitPatientTurn, ensureAudioContext]);
 
-  // ─── WebSocket + Session Setup ────────────────────────────────────────────────
+  const toggleMic = useCallback(() => {
+    if (micEnabled) {
+      setMicEnabled(false);
+      stopLiveMicrophone();
+      setInterimSpeech("");
+    } else {
+      setMicEnabled(true);
+      micEnabledRef.current = true;
+      startLiveMicrophone();
+    }
+  }, [micEnabled, stopLiveMicrophone, startLiveMicrophone]);
+
+  // Initialize session and WebSocket connection
   useEffect(() => {
     const active = loadActiveSession();
     if (!active?.sessionId) {
       router.push("/kiosk/identify");
       return;
     }
-
     const sId = active.sessionId;
     const pLang = active.language || active.schema?.patient?.preferred_language || "en";
     const dept = active.department || active.schema?.department || "GENERAL_MEDICINE";
     setSessionId(sId);
     sessionIdRef.current = sId;
+    languageRef.current = pLang;
     setLanguage(pLang);
     setDepartment(dept);
     setRedFlags(active.redFlags || []);
-
-    // Seed the first question in patient's selected language so chat is NEVER empty
-    const firstQPrompt = active.firstQuestion?.prompt;
-    if (firstQPrompt) {
-      aiTurnCompleteRef.current = false; // first message pre-loaded, next chunk should dedup not create new
-      setMessages([{ role: "ai", text: firstQPrompt }]);
+    if (active.clinicalSummary) {
+      setCapturedDetails(active.clinicalSummary);
     }
+
+    const firstQPrompt = active.firstQuestion?.prompt || (
+      dept === "AYUSH"
+        ? (pLang.startsWith("ta")
+            ? "வணக்கம்! நான் உங்கள் ஆயுஷ் ஏஐ மருத்துவ உதவியாளர். உங்களுக்கு தற்போது என்ன விதமான உடல் உபாதைகள் அல்லது அறிகுறிகள் உள்ளன?"
+            : pLang.startsWith("hi")
+            ? "नमस्ते! मैं आपका आयुष एआई स्वास्थ्य सहायक हूँ। हाल ही में आप किस तरह की शारीरिक परेशानी महसूस कर रहे हैं?"
+            : "Hello! I am your AYUSH AI wellness assistant. What current symptoms or health concerns brought you in today?")
+        : (pLang.startsWith("ta")
+            ? "வணக்கம்! நான் உங்கள் ஏஐ மருத்துவ உதவியாளர். இன்று உங்களுக்கு ஏற்பட்டுள்ள முதன்மை உடல்நலப் பிரச்சினை அல்லது அறிகுறிகள் என்ன?"
+            : pLang.startsWith("hi")
+            ? "नमस्ते! मैं आपका एआई मेडिकल सहायक हूँ। आज आपको क्या मुख्य स्वास्थ्य समस्या या लक्षण हैं जिसके लिए आप अस्पताल आए हैं?"
+            : "Hello! I am your AI clinical assistant. What is the main health problem or symptoms that brought you in today?")
+    );
+
+    lastAiTextRef.current = firstQPrompt;
+
+    // Seed initial AI message
+    setMessages([
+      {
+        id: "msg-init",
+        sender: "ai",
+        text: firstQPrompt,
+        time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      },
+    ]);
 
     const wsUrl = `ws://localhost:4000/ws/live/${sId}`;
     const ws = new WebSocket(wsUrl);
@@ -351,46 +513,57 @@ export default function LiveInterviewPage() {
     ws.onopen = () => {
       setLiveState("CONNECTED");
       startLiveMicrophone();
+      if (firstQPrompt && !greetingSpokenRef.current) {
+        greetingSpokenRef.current = true;
+        setTimeout(() => speakAi(firstQPrompt), 550);
+      }
     };
 
     ws.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
-
         if (msg.type === "status" && msg.status === "connected") {
           setError(null);
-          setLiveState("CONNECTED");
+          if (!isAiSpeakingRef.current && !isThinkingRef.current) {
+            setLiveState("CONNECTED");
+          }
         } else if (msg.type === "error") {
+          isThinkingRef.current = false;
           setError(msg.message);
           setLiveState("DISCONNECTED");
-        } else if (msg.type === "ai_audio_pcm" && msg.data) {
-          playPcmChunk(msg.data, msg.sampleRate || 24000);
         } else if (msg.type === "ai_text_chunk" && msg.text) {
-          setLiveState((s) => s === "THINKING" ? "SPEAKING" : s);
-          setMessages((m) => {
-            // Prevent duplicate of initial message (WebSocket echo of pre-seeded first question)
-            if (m.length === 1 && m[0].role === "ai" && m[0].text.trim() === msg.text.trim()) {
-              aiTurnCompleteRef.current = false;
-              return m;
-            }
-            // If previous turn ended, start a NEW bubble for this AI question
-            if (aiTurnCompleteRef.current) {
-              aiTurnCompleteRef.current = false;
-              return [...m, { role: "ai", text: msg.text }];
-            }
-            // Same turn streaming: append to last AI bubble
-            const last = m[m.length - 1];
-            if (last && last.role === "ai") {
-              if (last.text.trim() === msg.text.trim()) return m; // exact dedup
-              return [...m.slice(0, -1), { role: "ai", text: last.text + msg.text }];
-            }
-            return [...m, { role: "ai", text: msg.text }];
-          });
-        } else if (msg.type === "patient_transcript" && msg.text) {
-          setPatientTranscript(msg.text);
+          const textTrim = msg.text.trim();
+          lastAiTextRef.current = textTrim;
+          isThinkingRef.current = false;
+          setLiveState("SPEAKING");
+
+          if (Array.isArray(msg.suggestedReplies) && msg.suggestedReplies.length > 0) {
+            setDynamicChips(msg.suggestedReplies);
+          } else {
+            setDynamicChips(null);
+          }
+
+          if (msg.capturedDetails) {
+            setCapturedDetails(msg.capturedDetails);
+            saveActiveSession({ clinicalSummary: msg.capturedDetails });
+            upsertQueueEntry(sId, { clinicalHistory: msg.capturedDetails, language: pLang });
+          }
+
+          // Add AI response to chatbot message stream
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: "ai-" + Date.now(),
+              sender: "ai",
+              text: textTrim,
+              time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            },
+          ]);
+
+          speakAi(textTrim);
         } else if (msg.type === "turn_complete") {
-          aiTurnCompleteRef.current = true; // next AI chunk starts a fresh bubble
-          if (!isAiSpeakingRef.current) setLiveState("LISTENING");
+          isThinkingRef.current = false;
+          if (!isAiSpeakingRef.current && !completeRef.current) setLiveState("LISTENING");
         } else if (msg.type === "red_flags" && Array.isArray(msg.redFlags)) {
           setRedFlags((prev) => {
             const merged = [...prev, ...msg.redFlags];
@@ -400,287 +573,719 @@ export default function LiveInterviewPage() {
           });
         } else if (msg.type === "complete") {
           completeRef.current = true;
+          isThinkingRef.current = false;
           setComplete(true);
-          setLiveState("DISCONNECTED");
           stopLiveMicrophone();
-          saveActiveSession({ sessionComplete: true });
-          upsertQueueEntry(sId, { status: "interview_complete", language: pLang });
+          if (msg.summary) {
+            setCapturedDetails(msg.summary);
+            saveActiveSession({ sessionComplete: true, clinicalSummary: msg.summary });
+            upsertQueueEntry(sId, { status: "interview_complete", language: pLang, clinicalHistory: msg.summary });
+          } else {
+            saveActiveSession({ sessionComplete: true });
+            upsertQueueEntry(sId, { status: "interview_complete", language: pLang });
+          }
+          if (!isAiSpeakingRef.current) setLiveState("DISCONNECTED");
         }
       } catch (err) {
         console.error("[WS message error]:", err);
       }
     };
 
-    ws.onerror = () => {
-      setLiveState("DISCONNECTED");
-    };
-
+    ws.onerror = () => setLiveState("DISCONNECTED");
     ws.onclose = () => setLiveState("DISCONNECTED");
 
     return () => {
+      if (ttsSafetyTimerRef.current) clearTimeout(ttsSafetyTimerRef.current);
+      if (ttsDelayTimerRef.current) clearTimeout(ttsDelayTimerRef.current);
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
       ws.close();
       stopLiveMicrophone();
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, patientTranscript]);
-
-  // ─── Finish Interview ─────────────────────────────────────────────────────────
-  const handleFinishInterview = useCallback(() => {
+  const handleFinishInterview = useCallback(async () => {
     if (isFinalizing) return;
     setIsFinalizing(true);
     completeRef.current = true;
-
     interruptPlayback();
     stopLiveMicrophone();
-
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       try { wsRef.current.send(JSON.stringify({ type: "finish_interview" })); } catch (_) {}
     }
-
     const sId = sessionIdRef.current;
     if (sId) {
-      saveActiveSession({ sessionComplete: true });
-      upsertQueueEntry(sId, { status: "interview_complete" });
-      finalizeSession(sId).catch((err) => console.warn("Finalize notice:", err.message));
+      try {
+        const finalized = await finalizeSession(sId);
+        if (finalized) {
+          setCapturedDetails(finalized);
+          saveActiveSession({ sessionComplete: true, clinicalSummary: finalized });
+          upsertQueueEntry(sId, { status: "interview_complete", clinicalHistory: finalized });
+        }
+      } catch (err) {
+        console.warn("Finalize notice:", err.message);
+        saveActiveSession({ sessionComplete: true });
+        upsertQueueEntry(sId, { status: "interview_complete" });
+      }
     }
-
     router.push("/kiosk/documents");
   }, [isFinalizing, interruptPlayback, stopLiveMicrophone, router]);
 
-  // ─── Text Fallback ────────────────────────────────────────────────────────────
-  const handleSendTextFallback = (e) => {
-    e.preventDefault();
-    const text = input.trim();
-    if (!text) return;
-    commitPatientTurn(text);
-  };
-
   const isAyush = department === "AYUSH";
+  const chips = isAyush ? AYUSH_CHIPS : GENERAL_CHIPS;
 
-  function getChipLabel(chip) {
-    if (language.startsWith("hi") && chip.hi) return chip.hi;
-    if (language.startsWith("ta") && chip.ta) return chip.ta;
-    return chip.en;
+  function chipLabel(c) {
+    if (language.startsWith("hi") && c.hi) return c.hi;
+    if (language.startsWith("ta") && c.ta) return c.ta;
+    return c.en;
   }
 
-  // Multi-lingual UI strings
-  const labels = {
+  const L = {
     step: language.startsWith("ta") ? "படி 4 / 6" : language.startsWith("hi") ? "चरण 4 / 6" : "Step 4 of 6",
-    title: isAyush
-      ? (language.startsWith("ta") ? "🌿 ஆயுஷ் நேரலை AI மருத்துவ உதவியாளர்" : language.startsWith("hi") ? "🌿 आयुष लाइव एआई स्वास्थ्य सहायक" : "🌿 AYUSH Live AI Intake Assistant")
-      : (language.startsWith("ta") ? "🏥 நேரலை AI மருத்துவ உட்கொள்ளல்" : language.startsWith("hi") ? "🏥 लाइव एआई चिकित्सा परामर्श" : "🏥 Live AI Medical Intake"),
+    title: isAyush ? "AYUSH AI Clinical Chatbot" : "AI Medical Intake Chatbot",
     subtitle: isAyush
-      ? (language.startsWith("ta")
-          ? "உங்கள் உடல் இயல்பு, செரிமானம், தூக்கம் மற்றும் வாழ்க்கை முறை பற்றிய எளிய கேள்விகள்."
-          : language.startsWith("hi")
-          ? "आपके शारीरिक स्वभाव, पाचन, नींद और दिनचर्या के बारे में सरल प्रश्न।"
-          : "Simple everyday questions about your body nature, digestion, sleep, and lifestyle. Never asking technical Sanskrit terms.")
-      : (language.startsWith("ta")
-          ? "இயல்பாகப் பேசலாம் அல்லது கீழே தட்டச்சு செய்யலாம். AI உங்கள் பதில்களைக் கேட்டு உடனடியாக வழிகாட்டும்."
-          : language.startsWith("hi")
-          ? "माइक में सामान्य रूप से बोलें या नीचे लिखें। एआई सुनकर तुरंत उत्तर देगा।"
-          : "Speak naturally — the AI will listen and reply instantly. You can also type below at any time."),
-    stateConnected: language.startsWith("ta") ? "🟢 இணைக்கப்பட்டது" : language.startsWith("hi") ? "🟢 जुड़ा हुआ" : "🟢 Connected",
-    stateListening: language.startsWith("ta") ? "🎙️ கவனிக்கிறது…" : language.startsWith("hi") ? "🎙️ सुन रहा है…" : "🎙️ Listening…",
-    stateThinking: language.startsWith("ta") ? "💭 சிந்திக்கிறது…" : language.startsWith("hi") ? "💭 सोच रहा है…" : "💭 Thinking…",
-    stateSpeaking: language.startsWith("ta") ? "🔊 AI பேசுகிறது" : language.startsWith("hi") ? "🔊 एआई बोल रहा है" : "🔊 AI Speaking",
-    stateInterrupted: language.startsWith("ta") ? "⏸️ குறுக்கீடு" : language.startsWith("hi") ? "⏸️ रुका हुआ" : "⏸️ Interrupted",
-    stateDisconnected: language.startsWith("ta") ? "🔴 தட்டச்சு முறை" : language.startsWith("hi") ? "🔴 टेक्स्ट मोड" : "🔴 Text Mode",
-    ayushDomainGuide: language.startsWith("ta") ? "ஆயுஷ் 10-பரிமாண பரிசோதனை நிலைகள்" : language.startsWith("hi") ? "आयुष 10-चरणीय स्वास्थ्य परीक्षण क्षेत्र" : "Intake Domains Covered Naturally (One question at a time)",
-    chipsTitle: language.startsWith("ta") ? "💡 விரைவு பதில் தேர்வுகள் (அனுப்ப தட்டவும், அல்லது பேசவும்):" : language.startsWith("hi") ? "💡 त्वरित उत्तर विकल्प (टैप करें या बोलें):" : "💡 Quick answer options (tap to send, or speak into the microphone):",
-    startMic: language.startsWith("ta") ? "🎙️ மைக் தொடங்கு" : language.startsWith("hi") ? "🎙️ माइक शुरू करें" : "🎙️ Start Mic",
-    stopMic: language.startsWith("ta") ? "🛑 மைக் நிறுத்து" : language.startsWith("hi") ? "🛑 माइक रोकें" : "🛑 Stop Mic",
-    placeholder: language.startsWith("ta") ? "மைக் வேலை செய்யாவிட்டால் உங்கள் பதிலை இங்கே தட்டச்சு செய்யவும்…" : language.startsWith("hi") ? "यदि माइक काम न करे तो अपना उत्तर यहाँ लिखें…" : "Type your answer if mic is unavailable…",
-    send: language.startsWith("ta") ? "அனுப்பு" : language.startsWith("hi") ? "भेजें" : "Send",
-    doneQuestion: language.startsWith("ta") ? "அறிகுறிகள் கூறி முடித்துவிட்டீர்களா?" : language.startsWith("hi") ? "क्या आपके लक्षण पूरे हो गए?" : "Done with your symptoms?",
-    finishBtn: language.startsWith("ta") ? "முடித்து ஆவணங்களைப் பதிவேற்றுக ➔" : language.startsWith("hi") ? "पूरा करें और दस्तावेज़ अपलोड करें ➔" : "Finish & Upload Documents ➔",
-    savingBtn: language.startsWith("ta") ? "சேமிக்கிறது…" : language.startsWith("hi") ? "सहेज रहा है…" : "Saving…",
-    completeTitle: language.startsWith("ta") ? "நேர்காணல் முழுமை பெற்றது." : language.startsWith("hi") ? "साक्षात्कार पूरा हो गया है।" : "That’s everything for the interview.",
-    continueDocsBtn: language.startsWith("ta") ? "ஆவணங்கள் பதிவேற்றத்திற்குச் செல்க ➔" : language.startsWith("hi") ? "दस्तावेज़ों पर आगे बढ़ें ➔" : "Continue to Documents ➔",
+      ? "Talk or type your symptoms. The AI will ask follow-up questions to understand your health."
+      : "Talk or type your symptoms. The AI will ask follow-up questions to understand your health.",
+    speakNow: language.startsWith("ta") ? "Listening... Speak now" : language.startsWith("hi") ? "सुन रहा है... बोलिए" : "Listening... Speak now",
+    aiSpeaking: language.startsWith("ta") ? "AI பேசுகிறது..." : language.startsWith("hi") ? "AI बोल रहा है..." : "AI Speaking...",
+    thinking: language.startsWith("ta") ? "பரிசீலிக்கிறது..." : language.startsWith("hi") ? "विश्लेषण कर रहा है..." : "Analyzing your symptoms...",
+    connecting: "Connecting...",
+    tapAlt: dynamicChips?.length
+      ? (language.startsWith("ta") ? "பரிந்துரைக்கப்பட்ட பதில்கள் (Suggested Replies):" : language.startsWith("hi") ? "सुझाए गए उत्तर (Suggested Replies):" : "Suggested quick replies (Tap to send or speak):")
+      : (language.startsWith("ta") ? "விரைவு அறிகுறிகள் (Quick Chips):" : language.startsWith("hi") ? "त्वरित लक्षण (Quick Chips):" : "Common symptoms (Tap to send):"),
+    placeholder: language.startsWith("ta") ? "உங்கள் உடல்நலப் பிரச்சினையை இங்கே தட்டச்சு செய்யவும்... (Enter அழுத்தவும்)" : language.startsWith("hi") ? "अपनी समस्या या लक्षण यहाँ लिखें... (Enter दबाएं)" : "Type your symptoms or health problem here... (Press Enter to send)",
+    doneQ: language.startsWith("hi") ? "क्या विवरण पूरे हो गए?" : language.startsWith("ta") ? "முடிக்க விரும்புகிறீர்களா?" : "Finished sharing details?",
+    finishBtn: language.startsWith("hi") ? "समाप्त करें - दस्तावेज़ अपलोड" : language.startsWith("ta") ? "முடிந்தது - ஆவணங்கள்" : "Done - Upload Documents",
+    savingBtn: "Saving...",
+    completeTitle: "Clinical Intake Complete",
+    completeSubtitle: "Your medical history and reported symptoms have been recorded successfully.",
+    continueBtn: "Continue to Documents",
+    replayAudio: "Listen again",
+    voiceOn: "Voice: ON",
+    voiceOff: "Voice: OFF",
+    micOn: "Mic: ON",
+    micOff: "Mic: OFF",
   };
 
-  // ─── Render ───────────────────────────────────────────────────────────────────
+  const stateInfo = {
+    CONNECTING:   { label: L.connecting, color: "#64748b", bg: "#f1f5f9", dot: "#94a3b8" },
+    CONNECTED:    { label: "Online",     color: "#059669", bg: "#d1fae5", dot: "#10b981" },
+    LISTENING:    { label: L.speakNow,   color: "#b45309", bg: "#fef9c3", dot: "#f59e0b" },
+    THINKING:     { label: L.thinking,   color: "#7c3aed", bg: "#f3e8ff", dot: "#a855f7" },
+    SPEAKING:     { label: L.aiSpeaking, color: "#0369a1", bg: "#e0f2fe", dot: "#38bdf8" },
+    INTERRUPTED:  { label: L.speakNow,   color: "#b45309", bg: "#fef9c3", dot: "#f59e0b" },
+    DISCONNECTED: { label: "Offline",    color: "#475569", bg: "#f8fafc", dot: "#94a3b8" },
+  };
+  const si = stateInfo[liveState] || stateInfo.CONNECTING;
+
+  const BAR_COUNT = 20;
+  const bars = Array.from({ length: BAR_COUNT }, (_, i) => {
+    const center = BAR_COUNT / 2;
+    const dist = Math.abs(i - center) / center;
+    if (liveState === "LISTENING") return Math.max(0.08, waveLevel * (1 - dist * 0.5) * (0.6 + Math.random() * 0.4));
+    if (liveState === "SPEAKING")  return Math.max(0.12, 0.55 + Math.sin(i * 0.85 + Date.now() / 140) * 0.42);
+    return 0.06;
+  });
+
   return (
-    <div>
-      <p className="eyebrow">{labels.step}</p>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+    <div style={{ maxWidth: 760, margin: "0 auto", paddingBottom: 24 }}>
+      {/* HEADER SECTION */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
         <div>
-          <h1 style={{ fontSize: 28, marginTop: 4, marginBottom: 4, display: "flex", alignItems: "center", gap: 8 }}>
-            {labels.title}
+          <p className="eyebrow" style={{ margin: "0 0 4px 0" }}>{L.step}</p>
+          <h1 style={{ fontSize: 26, margin: "0 0 4px 0", display: "flex", alignItems: "center", gap: 10 }}>
+            {L.title}
           </h1>
-          <p style={{ color: "var(--slate)", fontSize: 14.5, margin: 0 }}>
-            {labels.subtitle}
+          <p style={{ color: "var(--slate)", fontSize: 13.5, margin: 0 }}>
+            {L.subtitle}
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          {liveState === "CONNECTED" && (
-            <span style={{ background: "#dcfce7", color: "#166534", padding: "6px 14px", borderRadius: 14, fontSize: 13, fontWeight: 600 }}>
-              {labels.stateConnected}
-            </span>
+
+        {/* CONTROLS & STATUS BADGES */}
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          {/* Captured Details Toggle */}
+          {capturedDetails && (
+            <button
+              type="button"
+              onClick={() => setShowDetailsPanel((v) => !v)}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "6px 12px",
+                borderRadius: 20,
+                fontSize: 12.5,
+                fontWeight: 600,
+                cursor: "pointer",
+                border: "1px solid var(--teal-border)",
+                background: showDetailsPanel ? "var(--teal)" : "var(--teal-tint)",
+                color: showDetailsPanel ? "#ffffff" : "var(--teal-dark)",
+              }}
+            >
+              📋 {showDetailsPanel ? "Hide Details" : "Captured Details"}
+            </button>
           )}
-          {liveState === "LISTENING" && (
-            <span style={{ background: "#fef3c7", color: "#b45309", padding: "6px 14px", borderRadius: 14, fontSize: 13, fontWeight: 600 }}>
-              {labels.stateListening}
-            </span>
-          )}
-          {liveState === "THINKING" && (
-            <span style={{ background: "#f3e8ff", color: "#7c3aed", padding: "6px 14px", borderRadius: 14, fontSize: 13, fontWeight: 600 }}>
-              {labels.stateThinking}
-            </span>
-          )}
-          {liveState === "SPEAKING" && (
-            <span style={{ background: "#e0f2fe", color: "#0369a1", padding: "6px 14px", borderRadius: 14, fontSize: 13, fontWeight: 600 }}>
-              {labels.stateSpeaking}
-            </span>
-          )}
-          {liveState === "INTERRUPTED" && (
-            <span style={{ background: "#fee2e2", color: "#991b1b", padding: "6px 14px", borderRadius: 14, fontSize: 13, fontWeight: 600 }}>
-              {labels.stateInterrupted}
-            </span>
-          )}
-          {liveState === "DISCONNECTED" && (
-            <span style={{ background: "#f3f4f6", color: "#4b5563", padding: "6px 14px", borderRadius: 14, fontSize: 13, fontWeight: 600 }}>
-              {labels.stateDisconnected}
-            </span>
-          )}
+
+          {/* Mute Voice Toggle */}
+          <button
+            type="button"
+            onClick={() => setIsMuted((m) => !m)}
+            title={isMuted ? "Unmute AI Voice" : "Mute AI Voice"}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "6px 12px",
+              borderRadius: 20,
+              fontSize: 12.5,
+              fontWeight: 600,
+              cursor: "pointer",
+              border: "1px solid var(--line)",
+              background: isMuted ? "#fee2e2" : "var(--surface)",
+              color: isMuted ? "#b91c1c" : "var(--ink)",
+              transition: "all 0.15s ease",
+            }}
+          >
+            {isMuted ? (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <line x1="23" y1="9" x2="17" y2="15" />
+                <line x1="17" y1="9" x2="23" y2="15" />
+              </svg>
+            ) : (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07" />
+              </svg>
+            )}
+            {isMuted ? L.voiceOff : L.voiceOn}
+          </button>
+
+          {/* Live Status Pill */}
+          <span
+            style={{
+              background: si.bg,
+              color: si.color,
+              padding: "6px 14px",
+              borderRadius: 20,
+              fontSize: 12.5,
+              fontWeight: 600,
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              border: `1px solid ${si.dot}33`,
+            }}
+          >
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: "50%",
+                background: si.dot,
+                display: "inline-block",
+                animation: liveState === "LISTENING" || liveState === "SPEAKING" ? "pulse 1.2s ease-in-out infinite" : "none",
+              }}
+            />
+            {si.label}
+          </span>
         </div>
       </div>
 
-      {/* AYUSH 10-Domain Visual Guide */}
-      {isAyush && (
-        <div style={{ marginTop: 14, marginBottom: 14, background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10, padding: "10px 14px" }}>
-          <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: "#166534", marginBottom: 6 }}>
-            {labels.ayushDomainGuide}
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {AYUSH_DOMAINS.map((d, idx) => (
-              <span
-                key={idx}
-                style={{
-                  background: "#ffffff",
-                  border: "1px solid #86efac",
-                  color: "#065f46",
-                  padding: "3px 8px",
-                  borderRadius: 6,
-                  fontSize: 12,
-                  fontWeight: 500,
-                }}
-              >
-                {getChipLabel(d)}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
+      {/* RED FLAG BANNER */}
       {redFlags.length > 0 && (
-        <div style={{ marginBottom: 18 }}>
+        <div style={{ marginBottom: 16 }}>
           <RedFlagBanner
             tone="amber"
-            flags={[
-              language.startsWith("ta")
-                ? "அவசர அறிகுறி கண்டறியப்பட்டது! உடனடியாக மருத்துவருக்குத் தெரிவிக்கப்பட்டுள்ளது."
-                : language.startsWith("hi")
-                ? "आपातकालीन लक्षण पहचाना गया! डॉक्टर को तुरंत सूचित कर दिया गया है।"
-                : "Emergency symptom identified! Doctor notified immediately."
-            ]}
+            flags={["Emergency symptom reported! Our clinical staff and triage physician have been immediately alerted."]}
           />
         </div>
       )}
 
-      {/* Full Multi-lingual Conversation Transcript */}
-      <div className="card" style={{ marginBottom: 18, maxHeight: 380, overflowY: "auto", display: "flex", flexDirection: "column", gap: 12 }}>
-        {messages.map((m, i) => (
+      {/* LIVE CAPTURED DETAILS DRAWER */}
+      {showDetailsPanel && capturedDetails && !complete && (
+        <div
+          style={{
+            marginBottom: 16,
+            padding: "14px 16px",
+            borderRadius: 12,
+            background: "#f8fafc",
+            border: "1px solid var(--line)",
+            fontSize: 13,
+          }}
+        >
+          <div style={{ fontWeight: 700, color: "var(--navy)", marginBottom: 8 }}>
+            📋 Live Recorded Clinical Details
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8 }}>
+            {capturedDetails.chief_complaint?.text && (
+              <div><strong>Chief Complaint:</strong> {capturedDetails.chief_complaint.text}</div>
+            )}
+            {(capturedDetails.chief_complaint?.duration || capturedDetails.hpi?.onset) && (
+              <div><strong>Onset / Duration:</strong> {capturedDetails.chief_complaint?.duration || capturedDetails.hpi?.onset}</div>
+            )}
+            {capturedDetails.hpi?.severity && (
+              <div><strong>Severity:</strong> {capturedDetails.hpi.severity}</div>
+            )}
+            {capturedDetails.hpi?.associated_symptoms && (
+              <div><strong>Associated:</strong> {capturedDetails.hpi.associated_symptoms}</div>
+            )}
+            {capturedDetails.past_medical_history?.length > 0 && (
+              <div><strong>Medical History:</strong> {capturedDetails.past_medical_history.map((m) => m.condition || m).join(", ")}</div>
+            )}
+            {capturedDetails.drug_allergy_history?.allergies?.length > 0 && (
+              <div><strong>Allergies:</strong> {capturedDetails.drug_allergy_history.allergies.join(", ")}</div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* WAVE VISUALIZER BAR */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 4,
+          height: 38,
+          background: isAyush ? "#f0fdf4" : "#f0fdfa",
+          borderRadius: 12,
+          border: `1px solid ${isAyush ? "#bbf7d0" : "#ccfbf1"}`,
+          marginBottom: 16,
+          padding: "0 16px",
+        }}
+      >
+        <span style={{ fontSize: 11.5, fontWeight: 600, color: "var(--slate)", marginRight: 8 }}>
+          {liveState === "SPEAKING" ? "AI Speaking" : liveState === "LISTENING" ? "Listening to patient" : "Voice Assistant"}
+        </span>
+        {bars.map((h, i) => (
           <div
             key={i}
             style={{
-              alignSelf: m.role === "ai" ? "flex-start" : "flex-end",
-              background: m.role === "ai" ? "var(--teal-tint)" : "var(--paper)",
-              border: m.role === "ai" ? "none" : "1px solid var(--line)",
-              borderRadius: 14,
-              padding: "10px 16px",
-              maxWidth: "80%",
-              fontSize: 15.5,
-              lineHeight: 1.5,
+              width: 3.5,
+              borderRadius: 3,
+              height: `${Math.max(5, Math.round(h * 26))}px`,
+              background: liveState === "SPEAKING" ? "#0284c7" : liveState === "LISTENING" ? "#d97706" : liveState === "THINKING" ? "#9333ea" : "#cbd5e1",
+              transition: "height 0.08s ease, background 0.2s ease",
             }}
-          >
-            {m.text}
-          </div>
+          />
         ))}
-        {patientTranscript && (
-          <div style={{ alignSelf: "flex-end", background: "#fef9c3", borderRadius: 14, padding: "8px 14px", fontSize: 14, fontStyle: "italic", color: "#854d0e" }}>
-            🎙️ {patientTranscript}
-          </div>
-        )}
-        <div ref={bottomRef} />
       </div>
 
-      {error && <div className="banner banner-red" style={{ marginBottom: 16 }}>{error}</div>}
-
+      {/* CHATBOT MAIN CONVERSATION CONTAINER */}
       {!complete ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          {/* Quick response helper chips in selected language */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, background: "var(--surface)", padding: "10px 14px", borderRadius: 10, border: "1px solid var(--line)" }}>
-            <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--slate)" }}>
-              {labels.chipsTitle}
-            </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {(isAyush ? AYUSH_QUICK_CHIPS : GENERAL_QUICK_CHIPS).map((chip, idx) => {
-                const label = getChipLabel(chip);
+        <>
+          <div
+            style={{
+              background: "var(--surface)",
+              border: "1.5px solid var(--line)",
+              borderRadius: 16,
+              boxShadow: "0 4px 18px rgba(0,0,0,0.03)",
+              display: "flex",
+              flexDirection: "column",
+              height: "440px",
+              marginBottom: 16,
+              overflow: "hidden",
+            }}
+          >
+            {/* SCROLLABLE MESSAGE STREAM */}
+            <div
+              style={{
+                flex: 1,
+                overflowY: "auto",
+                padding: "20px 18px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 16,
+              }}
+            >
+              {messages.map((msg) => {
+                const isAi = msg.sender === "ai";
                 return (
-                  <button
-                    key={idx}
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => commitPatientTurn(label)}
+                  <div
+                    key={msg.id}
                     style={{
-                      background: isAyush ? "#f0fdf4" : "var(--paper)",
-                      border: isAyush ? "1px solid #86efac" : "1px solid var(--line)",
-                      color: isAyush ? "#065f46" : "var(--ink)",
-                      borderRadius: 16,
-                      padding: "5px 12px",
-                      fontSize: 12.5,
-                      cursor: "pointer",
-                      fontWeight: 500,
+                      display: "flex",
+                      gap: 10,
+                      alignItems: "flex-start",
+                      alignSelf: isAi ? "flex-start" : "flex-end",
+                      maxWidth: "84%",
                     }}
                   >
-                    {label}
-                  </button>
+                    {/* AI Avatar */}
+                    {isAi && (
+                      <div
+                        style={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: "50%",
+                          background: isAyush ? "#15803d" : "var(--teal)",
+                          color: "#fff",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                          boxShadow: "0 2px 6px rgba(0,0,0,0.12)",
+                        }}
+                      >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M12 8V4m0 0a2 2 0 1 0-2-2 2 2 0 0 0 2 2zm0 0a2 2 0 1 1 2-2 2 2 0 0 1-2 2z" />
+                          <rect x="4" y="8" width="16" height="12" rx="2" />
+                          <path d="M9 13v2m6-2v2" />
+                        </svg>
+                      </div>
+                    )}
+
+                    {/* Message Bubble */}
+                    <div
+                      style={{
+                        background: isAi
+                          ? isAyush ? "#f0fdf4" : "var(--paper)"
+                          : "linear-gradient(135deg, var(--teal), var(--teal-dark))",
+                        color: isAi ? "var(--ink)" : "#ffffff",
+                        border: isAi ? (isAyush ? "1px solid #bbf7d0" : "1px solid var(--line)") : "none",
+                        borderRadius: isAi ? "4px 18px 18px 18px" : "18px 4px 18px 18px",
+                        padding: "13px 16px",
+                        boxShadow: "0 1px 4px rgba(0,0,0,0.04)",
+                        fontSize: 15,
+                        lineHeight: 1.55,
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 4 }}>
+                        <span style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: isAi ? "var(--slate)" : "rgba(255,255,255,0.8)" }}>
+                          {isAi ? (isAyush ? "AYUSH Assistant" : "MediKiosk Assistant") : "You (Patient)"}
+                        </span>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          {msg.time && (
+                            <span style={{ fontSize: 10.5, color: isAi ? "var(--slate-soft)" : "rgba(255,255,255,0.7)" }}>
+                              {msg.time}
+                            </span>
+                          )}
+                          {/* Audio Replay Button for AI speech */}
+                          {isAi && (
+                            <button
+                              type="button"
+                              onClick={() => speakAi(msg.text)}
+                              title={L.replayAudio}
+                              style={{
+                                background: "transparent",
+                                border: "none",
+                                cursor: "pointer",
+                                color: "var(--teal)",
+                                padding: 2,
+                                display: "flex",
+                                alignItems: "center",
+                              }}
+                            >
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                              </svg>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div style={{ wordBreak: "break-word", fontWeight: isAi ? 500 : 400 }}>
+                        {msg.text}
+                      </div>
+                    </div>
+
+                    {/* Patient Avatar */}
+                    {!isAi && (
+                      <div
+                        style={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: "50%",
+                          background: "#0284c7",
+                          color: "#fff",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                          boxShadow: "0 2px 6px rgba(0,0,0,0.12)",
+                        }}
+                      >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                          <circle cx="12" cy="7" r="4" />
+                        </svg>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
+
+              {/* Interim Live Speech Transcript Preview */}
+              {interimSpeech && (
+                <div
+                  style={{
+                    display: "flex",
+                    gap: 10,
+                    alignItems: "center",
+                    alignSelf: "flex-end",
+                    maxWidth: "84%",
+                  }}
+                >
+                  <div
+                    style={{
+                      background: "linear-gradient(135deg, rgba(14,124,123,0.75), rgba(10,91,90,0.75))",
+                      color: "#ffffff",
+                      borderRadius: "18px 4px 18px 18px",
+                      padding: "10px 15px",
+                      fontSize: 14.5,
+                      fontStyle: "italic",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 10,
+                    }}
+                  >
+                    <span>🎙️ {interimSpeech}...</span>
+                    <button
+                      type="button"
+                      onClick={() => commitPatientTurn(interimSpeech)}
+                      style={{
+                        background: "rgba(255,255,255,0.22)",
+                        color: "#fff",
+                        border: "1px solid rgba(255,255,255,0.4)",
+                        borderRadius: 12,
+                        padding: "3px 10px",
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        fontStyle: "normal",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Send now ➔
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* AI Thinking Animation */}
+              {liveState === "THINKING" && (
+                <div style={{ display: "flex", gap: 10, alignItems: "center", alignSelf: "flex-start" }}>
+                  <div
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: "50%",
+                      background: isAyush ? "#15803d" : "var(--teal)",
+                      color: "#fff",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="4" y="8" width="16" height="12" rx="2" />
+                      <path d="M9 13v2m6-2v2" />
+                    </svg>
+                  </div>
+                  <div
+                    style={{
+                      background: "var(--paper)",
+                      border: "1px solid var(--line)",
+                      borderRadius: "4px 18px 18px 18px",
+                      padding: "10px 16px",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 6,
+                    }}
+                  >
+                    <span style={{ fontSize: 13, color: "var(--slate)", fontWeight: 500, marginRight: 4 }}>
+                      {L.thinking}
+                    </span>
+                    <span className="dot" style={{ animation: "bounce 1.4s infinite 0s" }} />
+                    <span className="dot" style={{ animation: "bounce 1.4s infinite 0.2s" }} />
+                    <span className="dot" style={{ animation: "bounce 1.4s infinite 0.4s" }} />
+                  </div>
+                </div>
+              )}
+
+              <div ref={chatBottomRef} />
             </div>
           </div>
 
-          {/* Text input + mic toggle */}
-          <form onSubmit={handleSendTextFallback} style={{ display: "flex", gap: 10 }}>
+          {/* ADAPTIVE / QUICK SYMPTOM CHIPS */}
+          <div
+            style={{
+              marginBottom: 16,
+              background: "var(--surface)",
+              borderRadius: 12,
+              border: "1px solid var(--line)",
+              padding: "10px 14px",
+            }}
+          >
+            <div style={{ fontSize: 12, fontWeight: 600, color: "var(--slate)", marginBottom: 8, display: "flex", alignItems: "center", gap: 6 }}>
+              <span>💡</span>
+              {L.tapAlt}
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {dynamicChips?.length
+                ? dynamicChips.map((chipText, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => commitPatientTurn(chipText)}
+                      style={{
+                        background: isAyush ? "#f0fdf4" : "var(--teal-tint)",
+                        border: isAyush ? "1px solid #86efac" : "1px solid var(--teal-border)",
+                        color: isAyush ? "#065f46" : "var(--teal-dark)",
+                        borderRadius: 18,
+                        padding: "6px 13px",
+                        fontSize: 12.5,
+                        cursor: "pointer",
+                        fontWeight: 600,
+                        transition: "all 0.12s ease",
+                      }}
+                    >
+                      {chipText}
+                    </button>
+                  ))
+                : chips.map((chip, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => commitPatientTurn(chipLabel(chip))}
+                      style={{
+                        background: isAyush ? "#f0fdf4" : "var(--paper)",
+                        border: isAyush ? "1px solid #86efac" : "1px solid var(--line)",
+                        color: isAyush ? "#065f46" : "var(--ink)",
+                        borderRadius: 18,
+                        padding: "5px 12px",
+                        fontSize: 12,
+                        cursor: "pointer",
+                        fontWeight: 500,
+                        transition: "all 0.12s ease",
+                      }}
+                      onMouseEnter={(e) => { e.currentTarget.style.borderColor = "var(--teal)"; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.borderColor = isAyush ? "#86efac" : "var(--line)"; }}
+                    >
+                      {chipLabel(chip)}
+                    </button>
+                  ))}
+            </div>
+          </div>
+
+          {/* CHAT INPUT BAR: TEXT INPUT + MIC TOGGLE + SEND BUTTON */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              background: "var(--surface)",
+              border: "1.5px solid var(--line)",
+              borderRadius: 30,
+              padding: "6px 8px 6px 16px",
+              boxShadow: "0 2px 10px rgba(0,0,0,0.04)",
+              marginBottom: 20,
+            }}
+          >
+            {/* Input Field */}
+            <input
+              type="text"
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleSendText();
+                }
+              }}
+              placeholder={L.placeholder}
+              style={{
+                flex: 1,
+                border: "none",
+                outline: "none",
+                background: "transparent",
+                fontSize: 15,
+                color: "var(--ink)",
+                padding: "8px 0",
+              }}
+            />
+
+            {/* Mic Toggle Button */}
             <button
               type="button"
-              className="btn btn-secondary"
-              onClick={() => (liveState === "LISTENING" || liveState === "SPEAKING" ? stopLiveMicrophone() : startLiveMicrophone())}
+              onClick={toggleMic}
+              title={micEnabled ? L.micOn : L.micOff}
               style={{
-                minWidth: 140,
-                background: liveState === "LISTENING" ? "#fef3c7" : undefined,
-                borderColor: liveState === "LISTENING" ? "#f59e0b" : undefined,
+                width: 40,
+                height: 40,
+                borderRadius: "50%",
+                border: "none",
+                background: micEnabled ? "#fef3c7" : "var(--paper)",
+                color: micEnabled ? "#d97706" : "var(--slate)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                transition: "all 0.15s ease",
+                flexShrink: 0,
               }}
             >
-              {liveState === "LISTENING" || liveState === "SPEAKING" ? labels.stopMic : labels.startMic}
+              {micEnabled ? (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <line x1="12" y1="19" x2="12" y2="23" />
+                  <line x1="8" y1="23" x2="16" y2="23" />
+                </svg>
+              ) : (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="1" y1="1" x2="23" y2="23" />
+                  <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6" />
+                  <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23" />
+                  <line x1="12" y1="19" x2="12" y2="23" />
+                  <line x1="8" y1="23" x2="16" y2="23" />
+                </svg>
+              )}
             </button>
-            <input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder={labels.placeholder}
-              style={{ flex: 1, fontSize: 16, padding: "13px 16px", borderRadius: 10, border: "1.5px solid var(--line)" }}
-            />
-            <button className="btn btn-primary" disabled={!input.trim()}>{labels.send}</button>
-          </form>
 
-          {/* Finish & proceed */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 16, borderTop: "1px solid var(--line)" }}>
-            <span style={{ fontSize: 14, color: "var(--slate)" }}>{labels.doneQuestion}</span>
+            {/* Send Button */}
+            <button
+              type="button"
+              onClick={handleSendText}
+              disabled={!inputText.trim()}
+              title="Send Message"
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: "50%",
+                border: "none",
+                background: inputText.trim() ? "var(--teal)" : "#e2e8f0",
+                color: inputText.trim() ? "#ffffff" : "#94a3b8",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: inputText.trim() ? "pointer" : "default",
+                transition: "all 0.15s ease",
+                flexShrink: 0,
+              }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="22" y1="2" x2="11" y2="13" />
+                <polygon points="22 2 15 22 11 13 2 9 22 2" />
+              </svg>
+            </button>
+          </div>
+
+          {error && <div className="banner banner-red" style={{ marginBottom: 14 }}>{error}</div>}
+
+          {/* BOTTOM ACTIONS BAR */}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              paddingTop: 16,
+              borderTop: "1px solid var(--line)",
+            }}
+          >
+            <span style={{ fontSize: 13.5, color: "var(--slate)" }}>{L.doneQ}</span>
             <button
               type="button"
               className="btn btn-primary"
@@ -688,23 +1293,126 @@ export default function LiveInterviewPage() {
               disabled={isFinalizing}
               style={{ padding: "12px 24px", fontSize: 15, fontWeight: 600 }}
             >
-              {isFinalizing ? labels.savingBtn : labels.finishBtn}
+              {isFinalizing ? L.savingBtn : L.finishBtn}
             </button>
           </div>
-        </div>
+        </>
       ) : (
-        <div className="card" style={{ textAlign: "center", background: "var(--teal-tint)", border: "none" }}>
-          <p style={{ marginBottom: 14, fontWeight: 600, fontSize: 17 }}>{labels.completeTitle}</p>
+        /* INTAKE COMPLETE CARD + STORED DETAILS SUMMARY */
+        <div
+          className="card"
+          style={{
+            background: "linear-gradient(135deg,#f0fdf4,#dcfce7)",
+            border: "1.5px solid #86efac",
+            borderRadius: 16,
+            padding: "32px 28px",
+          }}
+        >
+          <div style={{ textAlign: "center", marginBottom: 22 }}>
+            <div style={{ fontSize: 48, marginBottom: 8 }}>✓</div>
+            <p style={{ fontWeight: 700, fontSize: 22, marginBottom: 6, color: "#14532d" }}>
+              {L.completeTitle}
+            </p>
+            <p style={{ color: "var(--slate)", margin: 0, fontSize: 15 }}>
+              {L.completeSubtitle}
+            </p>
+          </div>
+
+          {capturedDetails && (
+            <div
+              style={{
+                background: "#ffffff",
+                border: "1px solid #bbf7d0",
+                borderRadius: 12,
+                padding: "18px 20px",
+                marginBottom: 22,
+                textAlign: "left",
+                fontSize: 13.5,
+                lineHeight: 1.6,
+              }}
+            >
+              <div style={{ fontSize: 12, fontWeight: 700, color: "#15803d", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 10 }}>
+                📋 Stored Patient Clinical Details
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+                <div><strong>Patient:</strong> {capturedDetails.patient?.name || "Patient"} ({capturedDetails.patient?.age || "—"} yrs)</div>
+                <div><strong>Chief Complaint:</strong> {capturedDetails.chief_complaint?.text || "Recorded"}</div>
+                {(capturedDetails.chief_complaint?.duration || capturedDetails.hpi?.onset) && (
+                  <div><strong>Onset / Duration:</strong> {capturedDetails.chief_complaint?.duration || capturedDetails.hpi?.onset}</div>
+                )}
+                {capturedDetails.hpi?.severity && (
+                  <div><strong>Severity:</strong> {capturedDetails.hpi.severity}</div>
+                )}
+                {capturedDetails.hpi?.location && (
+                  <div><strong>Location:</strong> {capturedDetails.hpi.location}</div>
+                )}
+                {capturedDetails.hpi?.character && (
+                  <div><strong>Character:</strong> {capturedDetails.hpi.character}</div>
+                )}
+                {capturedDetails.hpi?.associated_symptoms && (
+                  <div><strong>Associated Symptoms:</strong> {capturedDetails.hpi.associated_symptoms}</div>
+                )}
+                {capturedDetails.hpi?.exacerbating_factors && (
+                  <div><strong>Worsening Factors:</strong> {capturedDetails.hpi.exacerbating_factors}</div>
+                )}
+                {capturedDetails.hpi?.relieving_factors && (
+                  <div><strong>Relieving Factors:</strong> {capturedDetails.hpi.relieving_factors}</div>
+                )}
+                {capturedDetails.past_medical_history?.length > 0 && (
+                  <div><strong>Past Conditions:</strong> {capturedDetails.past_medical_history.map((m) => m.condition || m).join(", ")}</div>
+                )}
+                {capturedDetails.drug_allergy_history?.current_medications?.length > 0 && (
+                  <div><strong>Medications:</strong> {capturedDetails.drug_allergy_history.current_medications.map((m) => m.name || m).join(", ")}</div>
+                )}
+                {capturedDetails.drug_allergy_history?.allergies?.length > 0 && (
+                  <div><strong>Allergies:</strong> {capturedDetails.drug_allergy_history.allergies.join(", ")}</div>
+                )}
+              </div>
+              {capturedDetails.ayushAssessment && (
+                <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid #dcfce7" }}>
+                  <strong style={{ color: "#15803d" }}>AYUSH Observations Recorded:</strong>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 6, marginTop: 6 }}>
+                    {Object.entries(capturedDetails.ayushAssessment)
+                      .filter(([, v]) => v?.patientReported)
+                      .map(([k, v]) => (
+                        <div key={k}>
+                          <span style={{ textTransform: "capitalize", fontWeight: 600 }}>{k.replace(/_/g, " ")}:</span> {v.patientReported}
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <button
             className="btn btn-primary"
-            style={{ width: "100%", padding: "12px" }}
+            style={{ width: "100%", padding: "14px", fontSize: 16, fontWeight: 600 }}
             disabled={isFinalizing}
             onClick={handleFinishInterview}
           >
-            {isFinalizing ? labels.savingBtn : labels.continueDocsBtn}
+            {isFinalizing ? L.savingBtn : L.continueBtn}
           </button>
         </div>
       )}
+
+      <style>{`
+        @keyframes pulse {
+          0%, 100% { opacity: 1; transform: scale(1); }
+          50%       { opacity: 0.5; transform: scale(1.4); }
+        }
+        @keyframes bounce {
+          0%, 80%, 100% { transform: scale(0); opacity: 0.3; }
+          40%           { transform: scale(1); opacity: 1; }
+        }
+        .dot {
+          display: inline-block;
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          background: #7c3aed;
+        }
+      `}</style>
     </div>
   );
 }

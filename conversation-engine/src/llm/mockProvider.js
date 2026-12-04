@@ -39,19 +39,19 @@ async function rephraseQuestion({ templateQuestion /*, context */ }) {
  * combinations. The mock uses simple keyword co-occurrence; a real LLM
  * call would reason over the full transcript instead of just matching words.
  */
-const RED_FLAG_RULES = require('../dialogue/redFlags').RULES;
+const { RULES: RED_FLAG_RULES, matchRule } = require('../dialogue/redFlags');
 
 async function detectRedFlag({ transcript }) {
-  const fullText = transcript.join(' ').toLowerCase();
+  const fullText = (transcript || []).join(' ').toLowerCase();
   const triggered = [];
 
   for (const rule of RED_FLAG_RULES) {
-    const hitCount = rule.keywords.filter((kw) => fullText.includes(kw)).length;
-    if (hitCount >= rule.minMatches) {
+    const matched = matchRule(rule, fullText);
+    if (matched) {
       triggered.push({
         flag: rule.id,
         severity: rule.severity,
-        triggered_by: rule.keywords.filter((kw) => fullText.includes(kw)).join(', '),
+        triggered_by: matched.join(', '),
       });
     }
   }

@@ -15,7 +15,22 @@ if (apiKey) {
   console.warn('[document-engine geminiProvider] Warning: GEMINI_API_KEY not set.');
 }
 
-const MODEL_NAME = 'gemini-3.6-flash';
+const MODEL_NAME = process.env.GEMINI_MODEL || process.env.GOOGLE_MODEL || 'gemini-3.5-flash-lite';
+
+function extractResponseText(response) {
+  if (!response) return '';
+  if (typeof response.text === 'string' && response.text.trim()) return response.text.trim();
+
+  const candidates = response?.candidates || [];
+  const parts = candidates.flatMap((candidate) => candidate?.content?.parts || []);
+  const text = parts
+    .map((part) => (typeof part?.text === 'string' ? part.text : ''))
+    .filter(Boolean)
+    .join('\n')
+    .trim();
+
+  return text;
+}
 
 /**
  * Robust caller with exponential retry for temporary Google API 503 / 429 spikes.
@@ -205,14 +220,15 @@ CRITICAL CLINICAL RULES:
 1. Include ONLY facts explicitly present in the clinical intake history or matched extracted documents.
 2. DO NOT invent diagnoses, symptoms, medications, or lab values.
 3. DO NOT diagnose Prakriti, Vikriti or Dosha in AYUSH - record patient observations.
-4. IF A DOCUMENT IS FLAGGED AS A MISMATCH, DO NOT incorporate its diagnoses or medications into the patient's Past Medical History or Medications list.
+4. If documents or previous prescriptions were uploaded, ALWAYS extract and include all prescribing doctor details, medications with dosages and frequencies, diagnoses, and investigations under the PREVIOUS PRESCRIPTIONS & MEDICAL DOCUMENTS (ANALYSIS) section. If a document has a name mismatch alert, clearly note the discrepancy for clinician review.
 5. ${formatInstructions}
 
 Return ONLY the plain text clinical summary in this exact format.`;
 
     const response = await generateContentWithRetry(prompt);
-    if (response?.text && response.text.trim()) {
-      return { summaryText: response.text.trim() };
+    const responseText = extractResponseText(response);
+    if (responseText) {
+      return { summaryText: responseText };
     }
   } catch (err) {
     console.warn('[document-engine geminiProvider] generateSummaryText fallback:', err.message);
@@ -246,8 +262,9 @@ CRITICAL INSTRUCTIONS:
 - Return ONLY the translated text.`;
 
     const response = await generateContentWithRetry(prompt);
-    if (response?.text && response.text.trim()) {
-      return { summaryText: response.text.trim() };
+    const responseText = extractResponseText(response);
+    if (responseText) {
+      return { summaryText: responseText };
     }
   } catch (err) {
     console.warn('[document-engine geminiProvider] translateSummaryText fallback:', err.message);

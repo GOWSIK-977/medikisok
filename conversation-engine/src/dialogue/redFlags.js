@@ -1,25 +1,22 @@
 /**
- * Emergency-pattern symptom rules. minMatches = how many of the keywords
- * must appear (anywhere in the transcript so far) before the flag fires.
- * Deliberately conservative/simple for safety.
+ * Emergency-pattern symptom rules.
+ * Requires true co-occurrence of symptoms (e.g. chest pain AND dyspnea)
+ * to avoid false positive alarms on normal complaints.
  */
 const RULES = [
   {
     id: 'chest_pain_with_dyspnea',
+    groupA: ['chest pain', 'chest tight', 'chest tightness', 'pressure in chest', 'squeezing my chest', 'seene mein dard', 'நெஞ்சு வலி'],
+    groupB: ['breathless', 'shortness of breath', 'difficulty breathing', 'struggling to breathe', "can't catch my breath", "cannot catch my breath", 'saans lene mein takleef', 'மூச்சுத்திணறல்'],
     keywords: [
       'chest pain',
       'chest tight',
-      'chest',
       'pressure in chest',
       'squeezing my chest',
-      'heavy pressure',
       'breathless',
       'shortness of breath',
       'difficulty breathing',
       'struggling to breathe',
-      'short of breath',
-      "can't catch my breath",
-      "cannot catch my breath"
     ],
     minMatches: 2,
     severity: 'critical',
@@ -32,16 +29,38 @@ const RULES = [
   },
   {
     id: 'severe_abdominal_pain',
-    keywords: ['abdominal pain', 'severe pain', 'vomiting blood', 'blood in vomit'],
-    minMatches: 2,
+    groupA: ['abdominal pain', 'severe stomach pain', 'pet mein tez dard', 'வயிற்று வலி'],
+    groupB: ['vomiting blood', 'blood in vomit', 'blood in stool', 'severe vomiting'],
+    keywords: ['vomiting blood', 'blood in vomit', 'blood in stool'],
+    minMatches: 1,
     severity: 'urgent',
   },
   {
     id: 'high_fever_with_confusion',
-    keywords: ['fever', 'confusion', 'disoriented', 'not making sense'],
+    groupA: ['high fever', 'fever 103', 'fever 104', 'tez bukhar', 'அதிக காய்ச்சல்'],
+    groupB: ['confusion', 'disoriented', 'not making sense', 'unconscious'],
+    keywords: ['high fever', 'confusion', 'disoriented', 'not making sense'],
     minMatches: 2,
     severity: 'urgent',
   },
 ];
 
-module.exports = { RULES };
+function matchRule(rule, text) {
+  const lower = (text || '').toLowerCase();
+  if (rule.groupA && rule.groupB) {
+    const matchA = rule.groupA.find((kw) => lower.includes(kw));
+    const matchB = rule.groupB.find((kw) => lower.includes(kw));
+    if (matchA && matchB) {
+      return [matchA, matchB];
+    }
+    return null;
+  }
+  const matched = (rule.keywords || []).filter((kw) => lower.includes(kw));
+  if (matched.length >= (rule.minMatches || 1)) {
+    return matched;
+  }
+  return null;
+}
+
+module.exports = { RULES, matchRule };
+

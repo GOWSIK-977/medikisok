@@ -23,8 +23,8 @@ function extractDiagnoses(text) {
     }
   }
 
-  // Also look for explicit "Diagnosis:" or "? RA" patterns
-  const diagMatch = text.match(/(?:Diagnosis|Impression|Clinical Impression):\s*([^\n\r]+)/i);
+  // Also look for explicit "Diagnosis:", "Impression:", "Dx:", "Provisional Diagnosis:" patterns
+  const diagMatch = text.match(/(?:Diagnosis|Impression|Clinical Impression|Provisional Diagnosis|Dx|Assessment):\s*([^\n\r]+)/i);
   if (diagMatch && diagMatch[1]) {
     const rawItems = diagMatch[1].split(/[,;]/).map((s) => s.trim()).filter(Boolean);
     for (const item of rawItems) {
@@ -47,34 +47,48 @@ function extractDiagnoses(text) {
 // Matches lines like:
 // "Tab. Metformin 500mg BD"
 // "1) Tab Meditrex 15 once/week"
-// "3) Tab Predsolan (8) twice daily"
-// "4) Tab Etoric (90) OD x 5 days"
-// "5) Tab Driper-DSR OD (BBF)"
-const MED_LINE_REGEX = /(?:^\d+[\).]\s*)?(?:Tab\.?|Cap\.?|Inj\.?|Syp\.?)\s+([A-Za-z0-9\s\/\-+]+?)\s+(?:(?:\((\d+)\)|\b(\d+\s*(?:mg|gm|ml)?))\b)?\s*([A-Za-z0-9\s\(\)\/\-]+)?$/im;
+// "T. Paracetamol 650mg TDS"
+// "Capsule Omeprazole 20mg OD"
+// "Syrup Cough 10ml BD"
+// "Metformin 500mg 1-0-1"
+const MED_PREFIX_REGEX = /^(?:\d+[.)]\s*)?(?:Tab(?:let)?\.?|T\.?|Cap(?:sule)?\.?|C\.?|Inj(?:ection)?\.?|Syp|Syrup|Oint(?:ment)?|Gel|Drops?)\s+([A-Za-z0-9\s\/\-+]+?)(?:\s+(?:(?:\((\d+)\)|\b(\d+\s*(?:mg|gm|ml|mcg|iu|units?))\b)))?(?:\s+([A-Za-z0-9\s()/\-]+))?$/i;
+const MED_DOSE_REGEX = /^(?:\d+[.)]\s*)?([A-Za-z][A-Za-z0-9\s\-]+?)\s+\b(\d+\s*(?:mg|gm|ml|mcg|iu|units?))\b(?:\s+([A-Za-z0-9\s()/\-]+))?$/i;
 
 function extractMedications(text) {
   const meds = [];
   for (const rawLine of text.split('\n')) {
     const line = rawLine.trim();
     if (!line) continue;
-    if (/^(?:Tab\.?|Cap\.?|Inj\.?|Syp\.?|\d+[\).]\s*(?:Tab|Cap|Inj|Syp))/i.test(line)) {
-      const match = line.match(MED_LINE_REGEX);
+
+    // Pattern 1: Starts with medical form prefix (Tab, Cap, Inj, Syp, etc.)
+    if (/^(?:\d+[\).]\s*)?(?:Tab|T\.|Cap|C\.|Inj|Syp|Syrup|Oint|Gel|Drop)/i.test(line)) {
+      const match = line.match(MED_PREFIX_REGEX);
       if (match) {
         const drugName = match[1]?.trim() || line;
         const dose = match[2] || match[3] || '';
-        const freq = match[4]?.trim() || '';
+        const freq = match[4]?.trim() || 'As directed';
         meds.push({
           name: drugName,
-          dosage: dose ? `${dose}${dose.endsWith('mg') || dose.endsWith('gm') ? '' : 'mg'}` : '',
-          frequency: freq || 'As directed',
+          dosage: dose ? `${dose}${/^(?:mg|gm|ml|mcg|iu|units?)$/i.test(dose) ? '' : (dose.endsWith('mg') || dose.endsWith('gm') || dose.endsWith('ml') ? '' : 'mg')}` : '',
+          frequency: freq,
         });
         continue;
       }
-      // Fallback clean extraction of medication line
       meds.push({
         name: line.replace(/^\d+[\).]\s*/, ''),
         dosage: '',
         frequency: 'As directed',
+      });
+      continue;
+    }
+
+    // Pattern 2: Drug Name followed by dose (e.g. "Metformin 500mg BD" or "Paracetamol 650mg 1-0-1")
+    const doseMatch = line.match(MED_DOSE_REGEX);
+    if (doseMatch && doseMatch[1].length > 2 && !/^(patient|doctor|clinic|hospital|address|date|diagnosis|impression|history|advice|rx|test)/i.test(doseMatch[1])) {
+      meds.push({
+        name: doseMatch[1].trim(),
+        dosage: doseMatch[2]?.trim() || '',
+        frequency: doseMatch[3]?.trim() || 'As directed',
       });
     }
   }

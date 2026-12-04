@@ -8,20 +8,13 @@ import { loadActiveSession, saveActiveSession, upsertQueueEntry } from "@/lib/re
 export default function IdentifyPage() {
   const router = useRouter();
 
-  // ABHA Login Option: null | "yes" | "no"
   const [hasAbhaOption, setHasAbhaOption] = useState(null);
-
-  // If HAS ABHA ID ("yes")
   const [abhaInput, setAbhaInput] = useState("");
   const [validatingAbha, setValidatingAbha] = useState(false);
   const [abhaSuccessMessage, setAbhaSuccessMessage] = useState(null);
   const [abhaErrorMessage, setAbhaErrorMessage] = useState(null);
   const [validatedProfile, setValidatedProfile] = useState(null);
-
-  // If DOES NOT HAVE ABHA ID ("no")
-  const [willingToCreate, setWillingToCreate] = useState(null); // null | "yes" | "no"
-
-  // Patient Demographic Form
+  const [willingToCreate, setWillingToCreate] = useState(null);
   const [name, setName] = useState("");
   const [age, setAge] = useState("");
   const [gender, setGender] = useState("male");
@@ -32,20 +25,16 @@ export default function IdentifyPage() {
     setAbhaErrorMessage(null);
     setAbhaSuccessMessage(null);
     setValidatedProfile(null);
-
     if (!abhaInput.trim()) {
       setAbhaErrorMessage("Please enter your ABHA Number or ABHA Address.");
       return;
     }
-
     setValidatingAbha(true);
     try {
       const res = await validateAbha(abhaInput.trim());
       if (res.valid) {
         setAbhaSuccessMessage(res.message || "Valid Original Card Checked");
         setValidatedProfile(res.profile || { abhaAddress: abhaInput.trim() });
-
-        // Auto-fill patient name, age, and gender from verified ABHA profile
         if (res.profile?.name) setName(res.profile.name);
         if (res.profile?.age) setAge(String(res.profile.age));
         if (res.profile?.gender) setGender(res.profile.gender);
@@ -66,71 +55,33 @@ export default function IdentifyPage() {
   async function handleSubmit(e) {
     e.preventDefault();
     setError(null);
-
-    if (!hasAbhaOption) {
-      setError("Please select whether you have an ABHA ID.");
-      return;
-    }
-
-    if (hasAbhaOption === "yes" && !validatedProfile) {
-      setError("Please verify your ABHA ID before continuing.");
-      return;
-    }
-
-    if (hasAbhaOption === "no" && willingToCreate === null) {
-      setError("Please indicate if you are willing to create an ABHA ID.");
-      return;
-    }
-
-    if (!name.trim() || !age) {
-      setError("Please enter the patient's name and age.");
-      return;
-    }
+    if (!hasAbhaOption) { setError("Please select whether you have an ABHA ID."); return; }
+    if (hasAbhaOption === "yes" && !validatedProfile) { setError("Please verify your ABHA ID before continuing."); return; }
+    if (hasAbhaOption === "no" && willingToCreate === null) { setError("Please indicate if you are willing to create an ABHA ID."); return; }
+    if (!name.trim() || !age) { setError("Please enter the patient's name and age."); return; }
 
     setLoading(true);
     try {
       const active = loadActiveSession();
-
       const finalAbhaId =
         hasAbhaOption === "yes"
           ? validatedProfile?.abhaAddress || validatedProfile?.abhaNumber || abhaInput.trim()
-          : willingToCreate === "yes"
-          ? "PENDING_CREATION"
-          : "NOT_REGISTERED";
-
+          : willingToCreate === "yes" ? "PENDING_CREATION" : "NOT_REGISTERED";
       const department = active?.department || "GENERAL_MEDICINE";
-
       const { sessionId, ...first } = await startSession({
-        name: name.trim(),
-        age: Number(age),
-        gender,
-        language: active?.language || "en",
-        department,
+        name: name.trim(), age: Number(age), gender,
+        language: active?.language || "en", department,
       });
-
       saveActiveSession({
-        sessionId,
-        name: name.trim(),
-        age: Number(age),
-        gender,
-        department,
-        abhaId: finalAbhaId,
-        firstQuestion: first.question || first.nextQuestion || first,
-        redFlags: [],
-        sessionComplete: false,
+        sessionId, name: name.trim(), age: Number(age), gender, department,
+        abhaId: finalAbhaId, firstQuestion: first.question || first.nextQuestion || first,
+        redFlags: [], sessionComplete: false,
       });
-
       upsertQueueEntry(sessionId, {
-        name: name.trim(),
-        age: Number(age),
-        gender,
-        department,
-        language: active?.language || "en",
-        abhaId: finalAbhaId,
-        status: "in_progress",
-        redFlags: [],
+        name: name.trim(), age: Number(age), gender, department,
+        language: active?.language || "en", abhaId: finalAbhaId,
+        status: "in_progress", redFlags: [],
       });
-
       router.push("/kiosk/consent");
     } catch (err) {
       setError(err.message);
@@ -141,86 +92,101 @@ export default function IdentifyPage() {
 
   return (
     <div>
-      <p className="eyebrow">Step 2 of 6</p>
-      <h1 style={{ fontSize: 30, marginTop: 8, marginBottom: 6 }}>Patient Identification</h1>
-      <p style={{ color: "var(--slate)", marginBottom: 24 }}>
-        Choose your ABHA ID login preference to begin patient intake.
-      </p>
+      {/* Page Header */}
+      <div style={{ marginBottom: 26 }}>
+        <span className="tag" style={{ marginBottom: 8 }}>Step 2 of 6 — Patient Identity</span>
+        <h1 style={{ fontSize: 28, marginTop: 6, marginBottom: 6, color: "var(--navy)" }}>
+          Patient Identification
+        </h1>
+        <p style={{ color: "var(--slate)", fontSize: 15, margin: 0, lineHeight: 1.5 }}>
+          Use your Ayushman Bharat Health Account (ABHA) to pre-fill your details, or proceed as a guest patient.
+        </p>
+      </div>
 
-      {/* LOGIN OPTIONS SECTION */}
-      <div className="card" style={{ marginBottom: 24 }}>
-        <div style={{ fontWeight: 600, fontSize: 16, marginBottom: 14 }}>
+      {/* ABHA Question — Yes / No Toggle */}
+      <div className="card" style={{ marginBottom: 20, borderRadius: "14px" }}>
+        <div style={{ fontWeight: 700, fontSize: 15.5, color: "var(--navy)", marginBottom: 14 }}>
           Do you have an ABHA ID (Ayushman Bharat Health Account)?
         </div>
-        <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
           <button
             type="button"
-            className="btn btn-sm"
-            onClick={() => {
-              setHasAbhaOption("yes");
-              setWillingToCreate(null);
-              setError(null);
-            }}
+            id="abha-yes-btn"
+            onClick={() => { setHasAbhaOption("yes"); setWillingToCreate(null); setError(null); }}
             style={{
-              flex: 1,
-              padding: "12px 18px",
-              border: "1.5px solid var(--line)",
+              padding: "14px 18px",
+              borderRadius: "12px",
+              border: hasAbhaOption === "yes" ? "2px solid var(--teal)" : "1.5px solid var(--line)",
               background: hasAbhaOption === "yes" ? "var(--teal)" : "var(--surface)",
-              color: hasAbhaOption === "yes" ? "#fff" : "var(--ink)",
+              color: hasAbhaOption === "yes" ? "#ffffff" : "var(--ink)",
+              cursor: "pointer",
+              fontWeight: 700,
+              fontSize: 15,
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              justifyContent: "center",
+              transition: "all 0.15s ease",
             }}
           >
-            ✓ I have an ABHA ID
+            <span>✓</span> Yes, I have ABHA ID
           </button>
-
           <button
             type="button"
-            className="btn btn-sm"
-            onClick={() => {
-              setHasAbhaOption("no");
-              setAbhaSuccessMessage(null);
-              setAbhaErrorMessage(null);
-              setValidatedProfile(null);
-              setError(null);
-            }}
+            id="abha-no-btn"
+            onClick={() => { setHasAbhaOption("no"); setAbhaSuccessMessage(null); setAbhaErrorMessage(null); setValidatedProfile(null); setError(null); }}
             style={{
-              flex: 1,
-              padding: "12px 18px",
-              border: "1.5px solid var(--line)",
+              padding: "14px 18px",
+              borderRadius: "12px",
+              border: hasAbhaOption === "no" ? "2px solid var(--teal)" : "1.5px solid var(--line)",
               background: hasAbhaOption === "no" ? "var(--teal)" : "var(--surface)",
-              color: hasAbhaOption === "no" ? "#fff" : "var(--ink)",
+              color: hasAbhaOption === "no" ? "#ffffff" : "var(--ink)",
+              cursor: "pointer",
+              fontWeight: 700,
+              fontSize: 15,
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              justifyContent: "center",
+              transition: "all 0.15s ease",
             }}
           >
-            ✕ I do NOT have an ABHA ID
+            <span>✕</span> No ABHA ID
           </button>
+        </div>
+        <div style={{ marginTop: 10, fontSize: 12.5, color: "var(--slate-soft)", textAlign: "center" }}>
+          ABHA links your health record across 500+ government & private hospitals. <a href="https://abha.abdm.gov.in" target="_blank" rel="noreferrer" style={{ color: "var(--teal)", fontWeight: 600 }}>Learn more ↗</a>
         </div>
       </div>
 
-      {/* OPTION 1: USER HAS ABHA ID */}
+      {/* ABHA Verification Panel */}
       {hasAbhaOption === "yes" && (
-        <div className="card" style={{ marginBottom: 24, background: "var(--paper)" }}>
-          <span className="tag">ABHA Verification</span>
-          <div style={{ marginTop: 12 }} className="field">
-            <label htmlFor="abhaInput">Enter ABHA Number (14-digit) or ABHA Address</label>
+        <div className="card" style={{ marginBottom: 20, background: "var(--teal-tint)", border: "1.5px solid var(--teal-border)", borderRadius: "14px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
+            <span className="tag">ABHA Verification</span>
+            <span style={{ fontSize: "12.5px", color: "var(--slate)" }}>Secure connection via ABDM Sandbox</span>
+          </div>
+
+          <div className="field" style={{ margin: 0 }}>
+            <label htmlFor="abhaInput" style={{ color: "var(--navy)" }}>
+              ABHA Number (14-digit) or ABHA Address
+            </label>
             <div style={{ display: "flex", gap: 10 }}>
               <input
                 id="abhaInput"
                 value={abhaInput}
-                onChange={(e) => {
-                  setAbhaInput(e.target.value);
-                  setAbhaSuccessMessage(null);
-                  setAbhaErrorMessage(null);
-                  setValidatedProfile(null);
-                }}
-                placeholder="e.g. 91-7867-6724-4217 or navaneethanrs_18@abdm"
-                style={{ flex: 1 }}
+                onChange={(e) => { setAbhaInput(e.target.value); setAbhaSuccessMessage(null); setAbhaErrorMessage(null); setValidatedProfile(null); }}
+                placeholder="e.g. 91-7867-6724-4217 or name@abdm"
+                style={{ flex: 1, background: "#ffffff" }}
               />
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                className="btn btn-primary btn-sm"
                 onClick={handleVerifyAbha}
                 disabled={validatingAbha}
+                style={{ whiteSpace: "nowrap" }}
               >
-                {validatingAbha ? "Validating…" : "Verify ABHA ID"}
+                {validatingAbha ? "Verifying…" : "Verify ABHA →"}
               </button>
             </div>
           </div>
@@ -231,7 +197,7 @@ export default function IdentifyPage() {
                 <strong>✓ {abhaSuccessMessage}</strong>
                 {validatedProfile && (
                   <div style={{ fontSize: 13, marginTop: 4 }}>
-                    ABHA Number: <code>{validatedProfile.abhaNumber}</code> | Address: <code>{validatedProfile.abhaAddress}</code>
+                    ABHA No: <code>{validatedProfile.abhaNumber}</code> · Address: <code>{validatedProfile.abhaAddress}</code>
                   </div>
                 )}
               </div>
@@ -240,93 +206,124 @@ export default function IdentifyPage() {
 
           {abhaErrorMessage && (
             <div className="banner banner-red" style={{ marginTop: 12 }}>
-              ✖ {abhaErrorMessage}
+              <span>✖ {abhaErrorMessage}</span>
             </div>
           )}
         </div>
       )}
 
-      {/* OPTION 2: USER DOES NOT HAVE ABHA ID */}
+      {/* ABHA Creation Panel */}
       {hasAbhaOption === "no" && (
-        <div className="card" style={{ marginBottom: 24, background: "var(--paper)" }}>
-          <span className="tag">ABHA Creation</span>
-          <div style={{ fontWeight: 600, fontSize: 15, marginTop: 10, marginBottom: 12 }}>
-            Are you willing to create an ABHA ID?
+        <div className="card" style={{ marginBottom: 20, background: "#fffbeb", border: "1.5px solid #fde68a", borderRadius: "14px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
+            <span className="tag" style={{ background: "#fef3c7", color: "#92400e", borderColor: "#fde68a" }}>ABHA Registration</span>
           </div>
-          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
+          <div style={{ fontWeight: 700, fontSize: 15, color: "var(--navy)", marginBottom: 12 }}>
+            Would you like to create a free ABHA Health ID today?
+          </div>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
             <button
               type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                setWillingToCreate("yes");
-                handleCreateAbhaRedirect();
-              }}
+              onClick={() => { setWillingToCreate("yes"); handleCreateAbhaRedirect(); }}
               style={{
-                background: willingToCreate === "yes" ? "var(--teal)" : "var(--surface)",
-                color: willingToCreate === "yes" ? "#fff" : "var(--ink)",
-                border: "1.5px solid var(--line)",
+                flex: 1, padding: "12px 18px", borderRadius: "10px",
+                border: willingToCreate === "yes" ? "2px solid var(--teal)" : "1.5px solid var(--line)",
+                background: willingToCreate === "yes" ? "var(--teal)" : "#ffffff",
+                color: willingToCreate === "yes" ? "#ffffff" : "var(--ink)",
+                cursor: "pointer", fontWeight: 700, fontSize: 14, transition: "all 0.15s",
               }}
             >
-              Yes, Create ABHA ID (Redirect to Official Site)
+              🆔 Yes, Create ABHA ID (Official Portal)
             </button>
-
             <button
               type="button"
-              className="btn btn-sm"
               onClick={() => setWillingToCreate("no")}
               style={{
-                background: willingToCreate === "no" ? "var(--teal)" : "var(--surface)",
-                color: willingToCreate === "no" ? "#fff" : "var(--ink)",
-                border: "1.5px solid var(--line)",
+                flex: 1, padding: "12px 18px", borderRadius: "10px",
+                border: willingToCreate === "no" ? "2px solid var(--slate)" : "1.5px solid var(--line)",
+                background: willingToCreate === "no" ? "var(--surface-alt)" : "#ffffff",
+                color: "var(--ink)", cursor: "pointer", fontWeight: 700, fontSize: 14, transition: "all 0.15s",
               }}
             >
-              No, Continue Without ABHA ID
+              Continue Without ABHA ID
             </button>
           </div>
-
           {willingToCreate === "yes" && (
             <div className="banner banner-amber">
-              ℹ Redirecting to official portal (https://abha.abdm.gov.in/abha/v3). You can complete registration there and fill in your details below to continue.
+              ℹ️ Redirected to official portal (abha.abdm.gov.in). After creating your ABHA ID, return here and fill in your details below.
             </div>
           )}
-
           {willingToCreate === "no" && (
             <div className="banner banner-green">
-              ✓ Continuing as guest intake without ABHA ID.
+              ✓ Continuing as guest patient intake — no ABHA ID required.
             </div>
           )}
         </div>
       )}
 
-      {/* DEMOGRAPHIC FORM */}
-      <form onSubmit={handleSubmit}>
-        <div className="field">
-          <label htmlFor="name">Full name</label>
-          <input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Ramesh Kumar" />
+      {/* Patient Demographics Form */}
+      <div className="card" style={{ borderRadius: "14px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 18 }}>
+          <span style={{ fontSize: "20px" }}>👤</span>
+          <h3 style={{ fontSize: 17, color: "var(--navy)", margin: 0 }}>Patient Details</h3>
+          {validatedProfile && (
+            <span className="tag" style={{ marginLeft: "auto", background: "#dcfce7", color: "#166534", borderColor: "#86efac" }}>
+              Auto-filled from ABHA
+            </span>
+          )}
         </div>
 
-        <div style={{ display: "flex", gap: 14 }}>
-          <div className="field" style={{ flex: 1 }}>
-            <label htmlFor="age">Age</label>
-            <input id="age" type="number" min="0" max="120" value={age} onChange={(e) => setAge(e.target.value)} />
+        <form onSubmit={handleSubmit}>
+          <div className="field">
+            <label htmlFor="name">Full Name</label>
+            <input
+              id="name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Ramesh Kumar"
+              autoComplete="name"
+            />
           </div>
 
-          <div className="field" style={{ flex: 1 }}>
-            <label htmlFor="gender">Gender</label>
-            <select id="gender" value={gender} onChange={(e) => setGender(e.target.value)}>
-              <option value="male">Male</option>
-              <option value="female">Female</option>
-              <option value="other">Other</option>
-            </select>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+            <div className="field">
+              <label htmlFor="age">Age (Years)</label>
+              <input
+                id="age"
+                type="number"
+                min="0"
+                max="120"
+                value={age}
+                onChange={(e) => setAge(e.target.value)}
+                placeholder="e.g. 35"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="gender">Biological Sex</label>
+              <select id="gender" value={gender} onChange={(e) => setGender(e.target.value)}>
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+                <option value="other">Other / Prefer not to say</option>
+              </select>
+            </div>
           </div>
-        </div>
 
-        {error && <div className="banner banner-red" style={{ marginBottom: 16 }}>{error}</div>}
+          {error && (
+            <div className="banner banner-red" style={{ marginBottom: 16 }}>
+              <span>⚠️ {error}</span>
+            </div>
+          )}
 
-        <button className="btn btn-primary" style={{ width: "100%" }} disabled={loading}>
-          {loading ? "Starting session…" : "Continue"}
-        </button>
-      </form>
+          <button
+            id="submit-identify-btn"
+            className="btn btn-primary"
+            style={{ width: "100%", padding: "15px", fontSize: "15.5px", fontWeight: 700 }}
+            disabled={loading}
+          >
+            {loading ? "Registering & Starting Session…" : "Continue to Consent ➔"}
+          </button>
+        </form>
+      </div>
     </div>
   );
 }

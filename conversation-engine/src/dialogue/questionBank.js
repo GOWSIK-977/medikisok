@@ -4,11 +4,11 @@
  * and AYUSH OPD (10-Domain Dashavidha Pariksha Intake).
  */
 
-// General Medicine OPD - Opening Questions
+// General Medicine OPD - Opening Questions (with AI Introduction)
 const GENERAL_MEDICINE_INITIAL = {
-  en: 'What is the main health problem that brought you in today?',
-  hi: 'आज आपको क्या मुख्य स्वास्थ्य समस्या है जिसके लिए आप अस्पताल आए हैं?',
-  ta: 'இன்று உங்களுக்கு ஏற்பட்டுள்ள முதன்மை உடல்நலப் பிரச்சினை என்ன?',
+  en: 'Hello! I am your AI clinical assistant. What is the main health problem or symptoms that brought you in today?',
+  hi: 'नमस्ते! मैं आपका एआई मेडिकल सहायक हूँ। आज आपको क्या मुख्य स्वास्थ्य समस्या या लक्षण हैं जिसके लिए आप अस्पताल आए हैं?',
+  ta: 'வணக்கம்! நான் உங்கள் ஏஐ மருத்துவ உதவியாளர். இன்று உங்களுக்கு ஏற்பட்டுள்ள முதன்மை உடல்நலப் பிரச்சினை அல்லது அறிகுறிகள் என்ன?',
 };
 
 // SOCRATES field templates in English, Hindi, and Tamil
@@ -187,9 +187,9 @@ const AYUSH_INTAKE_QUESTIONS = [
     field: 'current_symptoms',
     ayushField: 'vikriti',
     domainLabel: 'Current Symptoms & Changes',
-    prompt: 'What current symptoms or recent physical changes have you been experiencing?',
-    prompt_hi: 'हाल ही में आप किस तरह की शारीरिक परेशानी या बदलाव महसूस कर रहे हैं?',
-    prompt_ta: 'சமீபத்தில் உங்களுக்கு என்ன விதமான உடல் உபாதைகள் அல்லது மாற்றங்கள் ஏற்படுகின்றன?',
+    prompt: 'Hello! I am your AYUSH AI wellness assistant. What current symptoms or physical changes brought you in today?',
+    prompt_hi: 'नमस्ते! मैं आपका आयुष एआई स्वास्थ्य सहायक हूँ। हाल ही में आप किस तरह की शारीरिक परेशानी या स्वास्थ्य समस्या महसूस कर रहे हैं?',
+    prompt_ta: 'வணக்கம்! நான் உங்கள் ஆயுஷ் ஏஐ மருத்துவ உதவியாளர். சமீபத்தில் உங்களுக்கு என்ன விதமான உடல் உபாதைகள் அல்லது மாற்றங்கள் ஏற்படுகின்றன?',
     options: ['Body ache & joint pain', 'Weakness & fatigue', 'Digestive discomfort', 'Cough / cold / fever', 'Skin irritation / rash', 'Other symptom'],
     category: 'symptoms',
   },

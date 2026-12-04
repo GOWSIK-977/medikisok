@@ -43,24 +43,41 @@ async function generateFinalSummary({ clinicalHistory, documents, language = 'en
         doc_patient: doc.extracted_patient,
         reason: mismatchReason,
       });
-      // CRITICAL SAFETY RULE: Mismatched documents are NOT merged into patient history automatically!
-      continue;
     }
 
+    // Merge extracted diagnoses into clinical past medical history with document source tagging
     for (const dx of doc.extracted_diagnoses || []) {
+      const conditionStr = typeof dx === 'string' ? dx : dx.condition || dx.name || '';
+      if (!conditionStr) continue;
       const alreadyPresent = mergedPastMedicalHistory.some(
-        (existing) => existing.condition?.toLowerCase() === dx.toLowerCase()
+        (existing) => (existing.condition || existing)?.toLowerCase() === conditionStr.toLowerCase()
       );
       if (!alreadyPresent) {
-        mergedPastMedicalHistory.push({ condition: dx, diagnosed_year: '', status: 'active', source: 'document' });
+        mergedPastMedicalHistory.push({
+          condition: conditionStr,
+          diagnosed_year: doc.document_date || '',
+          status: 'active',
+          source: isMismatch ? 'document (name discrepancy noted)' : 'document',
+        });
       }
     }
+
+    // Merge extracted medications into current medications list
     for (const med of doc.extracted_medications || []) {
+      const medName = typeof med === 'string' ? med : med.name || '';
+      if (!medName) continue;
+      const dosage = typeof med === 'object' ? med.dosage : '';
+      const freq = typeof med === 'object' ? med.frequency : '';
       const alreadyPresent = mergedMedications.some(
-        (existing) => existing.name?.toLowerCase() === med.name.toLowerCase()
+        (existing) => (existing.name || existing)?.toLowerCase() === medName.toLowerCase()
       );
       if (!alreadyPresent) {
-        mergedMedications.push({ name: med.name, dosage: med.dosage, frequency: '', source: 'document' });
+        mergedMedications.push({
+          name: medName,
+          dosage: dosage || '',
+          frequency: freq || 'As directed',
+          source: isMismatch ? 'document (name discrepancy noted)' : 'document',
+        });
       }
     }
   }

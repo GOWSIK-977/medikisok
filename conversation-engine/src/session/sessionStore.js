@@ -43,6 +43,11 @@ function createSession({ name, age, gender, language, department = 'GENERAL_MEDI
       chief_complaint: { text: '', text_en: '', duration: '' },
       hpi: {},
       review_of_systems: {},
+      past_medical_history: [],
+      past_surgical_history: [],
+      drug_allergy_history: { current_medications: [], allergies: [] },
+      family_history: '',
+      personal_history: '',
       red_flags: [],
       ayushAssessment,
       meta: { generated_at: null, status: 'draft' },
@@ -61,6 +66,7 @@ function getSession(id) {
 function toSummary(session) {
   return {
     ...session.schema,
+    transcript: session.transcript || [],
     meta: {
       ...session.schema.meta,
       generated_at: new Date().toISOString(),

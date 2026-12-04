@@ -150,11 +150,18 @@ Advised regular BP monitoring and cardiology follow-up.`,
   },
 };
 
-async function recognize({ documentType = 'prescription' }) {
+async function recognize({ documentType = 'prescription', patientName }) {
   const item = CANNED_DATA[documentType] || CANNED_DATA.prescription;
+  const structuredData = { ...item.structuredData };
+  if (patientName && patientName.trim()) {
+    structuredData.extracted_patient = {
+      ...structuredData.extracted_patient,
+      name: patientName.trim(),
+    };
+  }
   return {
     rawText: item.rawText,
-    structuredData: item.structuredData,
+    structuredData,
   };
 }
 

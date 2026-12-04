@@ -33,6 +33,13 @@ function formatPreviousDocuments(documents) {
       text += `• Previous Prescribed Regimen: ${medList}\n`;
     }
 
+    if (doc.extracted_investigations && doc.extracted_investigations.length > 0) {
+      const invList = doc.extracted_investigations
+        .map((inv) => `${inv.test_name}: ${inv.value}${inv.reference_range ? ' (Ref: ' + inv.reference_range + ')' : ''}${inv.flag && inv.flag !== 'normal' ? ' [' + inv.flag.toUpperCase() + ']' : ''}`)
+        .join('; ');
+      text += `• Diagnostic & Lab Findings: ${invList}\n`;
+    }
+
     if (doc.advice) {
       text += `• Physician Advice / Non-Pharmacological: ${doc.advice}\n`;
     }
