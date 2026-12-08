@@ -63,13 +63,27 @@ export function finalizeSession(sessionId) {
   });
 }
 
+export function synthesizeSessionTts(sessionId, text, language = "en") {
+  return request(`${CONVO}/api/session/${sessionId}/tts`, {
+    method: "POST",
+    body: JSON.stringify({ text, language }),
+  });
+}
+
+export function updateSessionLanguage(sessionId, language) {
+  return request(`${CONVO}/api/session/${sessionId}/language`, {
+    method: "POST",
+    body: JSON.stringify({ language }),
+  });
+}
+
 
 // ---- Person 2: Document Engine ----
 
-export function uploadDocument(sessionId, documentType, imageBase64, patientName) {
+export function uploadDocument(sessionId, documentType, imageBase64, patientName, mimeType = null, fileName = null) {
   return request(`${DOCS}/api/documents/${sessionId}/upload`, {
     method: "POST",
-    body: JSON.stringify({ documentType, imageBase64, patientName }),
+    body: JSON.stringify({ documentType, imageBase64, patientName, mimeType, fileName }),
   });
 }
 

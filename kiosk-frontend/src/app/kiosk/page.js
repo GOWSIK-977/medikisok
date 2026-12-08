@@ -8,6 +8,11 @@ const LANGUAGES = [
   { code: "en", label: "English", sub: "Standard English" },
   { code: "hi", label: "हिन्दी", sub: "Hindi voice & text" },
   { code: "ta", label: "தமிழ்", sub: "Tamil voice & text" },
+  { code: "te", label: "తెలుగు", sub: "Telugu voice & text" },
+  { code: "ml", label: "മലയാളം", sub: "Malayalam voice & text" },
+  { code: "kn", label: "ಕನ್ನಡ", sub: "Kannada voice & text" },
+  { code: "bn", label: "বাংলা", sub: "Bengali voice & text" },
+  { code: "mr", label: "मराठी", sub: "Marathi voice & text" },
 ];
 
 const DEPARTMENTS = [

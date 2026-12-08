@@ -14,14 +14,21 @@ const DOC_TYPES = [
 const PLACEHOLDER_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
-function fileToCompressedBase64(file, maxDimension = 1200, quality = 0.8) {
+function fileToCompressedPayload(file, maxDimension = 1200, quality = 0.8) {
   return new Promise((resolve) => {
-    if (!file) return resolve(PLACEHOLDER_BASE64);
+    if (!file) {
+      return resolve({ base64: PLACEHOLDER_BASE64, mimeType: "image/png", fileName: "demo-sample.png" });
+    }
+    const inferredMime =
+      file.type ||
+      (file.name?.toLowerCase().endsWith(".pdf") ? "application/pdf" : "application/octet-stream");
     const reader = new FileReader();
     reader.onload = (e) => {
       const dataUrl = e.target.result || "";
       const rawBase64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
-      if (!file.type || !file.type.startsWith("image/")) return resolve(rawBase64);
+      if (!inferredMime.startsWith("image/")) {
+        return resolve({ base64: rawBase64, mimeType: inferredMime, fileName: file.name || "document.pdf" });
+      }
       const img = new Image();
       img.onload = () => {
         try {
@@ -33,13 +40,20 @@ function fileToCompressedBase64(file, maxDimension = 1200, quality = 0.8) {
           const canvas = document.createElement("canvas");
           canvas.width = width; canvas.height = height;
           canvas.getContext("2d").drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL("image/jpeg", quality).split(",")[1] || rawBase64);
-        } catch (_) { resolve(rawBase64); }
+          const compressedBase64 = canvas.toDataURL("image/jpeg", quality).split(",")[1];
+          resolve({
+            base64: compressedBase64 || rawBase64,
+            mimeType: compressedBase64 ? "image/jpeg" : inferredMime,
+            fileName: file.name || "prescription.jpg",
+          });
+        } catch (_) {
+          resolve({ base64: rawBase64, mimeType: inferredMime, fileName: file.name || "prescription.jpg" });
+        }
       };
-      img.onerror = () => resolve(rawBase64);
+      img.onerror = () => resolve({ base64: rawBase64, mimeType: inferredMime, fileName: file.name || "prescription.jpg" });
       img.src = dataUrl;
     };
-    reader.onerror = () => resolve(PLACEHOLDER_BASE64);
+    reader.onerror = () => resolve({ base64: PLACEHOLDER_BASE64, mimeType: "image/png", fileName: file?.name || "document" });
     reader.readAsDataURL(file);
   });
 }
@@ -77,20 +91,38 @@ export default function DocumentsPage() {
     setError(null);
     setUploading(true);
     try {
-      const imageBase64 = useDemoFile || !file ? PLACEHOLDER_BASE64 : await fileToCompressedBase64(file);
-      const res = await uploadDocument(sessionId, documentType, imageBase64, patientName);
+      const payload =
+        useDemoFile || !file
+          ? { base64: PLACEHOLDER_BASE64, mimeType: "image/png", fileName: "demo-sample.png" }
+          : await fileToCompressedPayload(file);
+      const res = await uploadDocument(
+        sessionId,
+        documentType,
+        payload.base64,
+        patientName,
+        payload.mimeType,
+        payload.fileName
+      );
       const doc = res?.document || {};
       setUploaded((prev) => [
         ...prev,
         {
-          documentType, docId: doc.document_id, doctor: doc.doctor_name,
-          specialty: doc.doctor_specialty, clinic: doc.clinic_or_hospital,
-          date: doc.document_date, shortDescription: doc.short_description,
+          documentType,
+          docId: doc.document_id,
+          doctor: doc.doctor_name,
+          specialty: doc.doctor_specialty,
+          clinic: doc.clinic_or_hospital,
+          date: doc.document_date,
+          shortDescription: doc.short_description,
           medicationsCount: doc.extracted_medications?.length || 0,
           medications: doc.extracted_medications || [],
           diagnoses: doc.extracted_diagnoses || [],
           investigations: doc.extracted_investigations || [],
-          advice: doc.advice, preview: previewUrl,
+          advice: doc.advice,
+          preview: previewUrl,
+          fileDataUrl: doc.file_data_url || previewUrl || null,
+          mimeType: doc.mime_type || payload.mimeType,
+          fileName: doc.file_name || payload.fileName,
         },
       ]);
       setFile(null);
@@ -104,7 +136,22 @@ export default function DocumentsPage() {
   }
 
   function handleContinue() {
-    upsertQueueEntry(sessionId, { status: "documents_uploaded", documentCount: uploaded.length });
+    const compactDocs = uploaded.map(({ preview, fileDataUrl, ...rest }) => ({
+      ...rest,
+      fileDataUrl: fileDataUrl && fileDataUrl.length < 350000 ? fileDataUrl : undefined,
+    }));
+    try {
+      upsertQueueEntry(sessionId, {
+        status: "documents_uploaded",
+        documentCount: uploaded.length,
+        documents: compactDocs,
+      });
+    } catch (_) {
+      upsertQueueEntry(sessionId, {
+        status: "documents_uploaded",
+        documentCount: uploaded.length,
+      });
+    }
     router.push("/kiosk/review");
   }
 
@@ -278,6 +325,25 @@ export default function DocumentsPage() {
                 {u.shortDescription && (
                   <div style={{ background: "#ecfdf5", padding: "8px 12px", borderRadius: 8, color: "#065f46", fontSize: 13, lineHeight: 1.45, marginBottom: 10 }}>
                     🧠 <strong>AI Synopsis:</strong> {u.shortDescription}
+                  </div>
+                )}
+
+                {u.fileDataUrl && (
+                  <div style={{ marginBottom: 10, padding: "8px 10px", background: "#f8fafc", borderRadius: 8, border: "1px solid #cbd5e1" }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: "#334155", marginBottom: 6 }}>
+                      📎 Attached for Doctor ({u.fileName || "Uploaded Document"})
+                    </div>
+                    {u.mimeType === "application/pdf" || u.fileDataUrl.startsWith("data:application/pdf") ? (
+                      <div style={{ fontSize: 12.5, color: "#1d4ed8", fontWeight: 600 }}>
+                        📄 PDF Document attached and linked to doctor dashboard
+                      </div>
+                    ) : (
+                      <img
+                        src={u.fileDataUrl}
+                        alt={u.fileName || "Uploaded prescription"}
+                        style={{ maxWidth: "100%", maxHeight: 160, borderRadius: 6, border: "1px solid #e2e8f0" }}
+                      />
+                    )}
                   </div>
                 )}
 

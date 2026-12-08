@@ -322,6 +322,7 @@ export default function PatientDetailPage() {
   const [summaryLang, setSummaryLang] = useState("en");
   const [langCache, setLangCache] = useState({});
   const [expandedOcr, setExpandedOcr] = useState({});
+  const [mismatchDismissed, setMismatchDismissed] = useState(false);
 
   useEffect(() => {
     load();
@@ -334,20 +335,28 @@ export default function PatientDetailPage() {
     const entry = getQueueEntry(id);
     setQueueEntry(entry);
     try {
-      if (entry?.summary) {
-        setSummary(entry.summary);
-        const text = entry.summary.clinical_summary_text || "";
-        setEditedText(text);
-        setLangCache({ en: text });
-      } else {
-        const clinicalHistory = await getClinicalSummary(id);
-        setSummary(clinicalHistory);
-        const text = clinicalHistory.clinical_summary_text || "";
-        setEditedText(text);
-        setLangCache({ en: text });
+      let resolvedSummary = entry?.summary || null;
+      if (!resolvedSummary) {
+        resolvedSummary = await getClinicalSummary(id);
       }
-      const docs = await getDocuments(id).catch(() => []);
-      setDocuments(Array.isArray(docs) ? docs : docs.documents || []);
+      setSummary(resolvedSummary);
+      const text = resolvedSummary?.clinical_summary_text || "";
+      setEditedText(text);
+      setLangCache({ en: text });
+
+      const docsRes = await getDocuments(id).catch(() => []);
+      const backendDocs = Array.isArray(docsRes) ? docsRes : docsRes?.documents || [];
+      const cachedDocs = Array.isArray(resolvedSummary?.documents) ? resolvedSummary.documents : [];
+      const mergedDocsMap = new Map();
+      for (const d of cachedDocs) {
+        const key = d.document_id || d.docId || `cached-${mergedDocsMap.size}`;
+        mergedDocsMap.set(key, d);
+      }
+      for (const d of backendDocs) {
+        const key = d.document_id || `backend-${mergedDocsMap.size}`;
+        mergedDocsMap.set(key, { ...(mergedDocsMap.get(key) || {}), ...d });
+      }
+      setDocuments(Array.from(mergedDocsMap.values()));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -504,7 +513,7 @@ export default function PatientDetailPage() {
       <RedFlagBanner flags={summary?.red_flags} tone="red" />
 
       {/* Patient-Document Mismatch Safety Guard Banner */}
-      {(summary?.document_alerts?.length > 0 || documents?.some((d) => d.is_mismatch)) && (
+      {!mismatchDismissed && (summary?.document_alerts?.length > 0 || documents?.some((d) => d.is_mismatch)) && (
         <div
           className="card"
           style={{
@@ -518,18 +527,41 @@ export default function PatientDetailPage() {
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8, color: "#b45309", fontWeight: 700, fontSize: 16 }}>
             ⚠️ PATIENT-DOCUMENT MISMATCH DETECTED
           </div>
-          <p style={{ color: "#92400e", fontSize: 14, marginBottom: 12, lineHeight: 1.5 }}>
-            The uploaded prescription/lab report belongs to another patient (e.g. <strong>Ramesh Kumar, 52M</strong>) and does not match current intake patient (<strong>{queueEntry?.name || summary?.patient?.name || "Navaneethan R S"}, {queueEntry?.age || summary?.patient?.age || "24"}M</strong>).
-          </p>
-          <div style={{ background: "#ffffff", padding: "10px 14px", borderRadius: 8, border: "1px solid #fef3c7", fontSize: 13, color: "#78350f", marginBottom: 14 }}>
-            🛡️ <strong>Safety Guard Active:</strong> Diagnoses and medications from this document have <strong>NOT</strong> been incorporated into this patient's history.
+          <div style={{ color: "#92400e", fontSize: 14, marginBottom: 12, lineHeight: 1.5 }}>
+            {summary?.document_alerts?.length > 0 ? (
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                {summary.document_alerts.map((al, ai) => (
+                  <li key={ai}>
+                    {al.reason || `Uploaded document patient (${al.detected_patient_name || "Unknown"}) does not match current patient (${queueEntry?.name || summary?.patient?.name || "Current Patient"}).`}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <span>
+                An uploaded document appears to belong to another patient and does not match{" "}
+                <strong>{queueEntry?.name || summary?.patient?.name || "the current patient"}</strong>.
+              </span>
+            )}
           </div>
-          <div style={{ display: "flex", gap: 10 }}>
-            <button className="btn btn-secondary btn-sm" onClick={() => alert("Reviewing document: Ramesh Kumar, 52M prescription.")}>
-              🔍 REVIEW DOCUMENT
+          <div style={{ background: "#ffffff", padding: "10px 14px", borderRadius: 8, border: "1px solid #fef3c7", fontSize: 13, color: "#78350f", marginBottom: 14 }}>
+            🛡️ <strong>Safety Guard Active:</strong> Diagnoses and medications from mismatched documents are isolated and <strong>NOT</strong> merged into this patient&apos;s baseline history without clinician verification.
+          </div>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                const el = document.getElementById("attached-documents-section");
+                if (el) el.scrollIntoView({ behavior: "smooth" });
+              }}
+            >
+              🔍 REVIEW ATTACHED DOCUMENT
             </button>
-            <button className="btn btn-secondary btn-sm" style={{ borderColor: "#d97706", color: "#92400e" }} onClick={() => alert("Marked as not this patient's document.")}>
-              ❌ MARK AS NOT MY DOCUMENT
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ borderColor: "#d97706", color: "#92400e" }}
+              onClick={() => setMismatchDismissed(true)}
+            >
+              ❌ ACKNOWLEDGE & DISMISS ALERT
             </button>
           </div>
         </div>
@@ -778,7 +810,7 @@ export default function PatientDetailPage() {
       {summary?.clinical_summary_text && (
         <div className="card" style={{ margin: "18px 0" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-            <div className="eyebrow">AI-generated summary</div>
+            <div className="eyebrow">Clinical Narrative Summary for Doctor</div>
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
               {/* Doctor Language Toggle */}
               <div style={{ display: "flex", border: "1px solid var(--line)", borderRadius: 8, overflow: "hidden" }}>
@@ -852,20 +884,20 @@ export default function PatientDetailPage() {
 
           {editing ? (
             <textarea
-              rows={7}
+              rows={9}
               value={editedText}
               onChange={(e) => setEditedText(e.target.value)}
-              style={{ width: "100%", fontFamily: "var(--font-body)", fontSize: 15, padding: 12, borderRadius: 10, border: "1.5px solid var(--line)" }}
+              style={{ width: "100%", fontFamily: "var(--font-body)", fontSize: 15, lineHeight: 1.65, padding: 12, borderRadius: 10, border: "1.5px solid var(--line)" }}
             />
           ) : (
-            <p style={{ lineHeight: 1.6, whiteSpace: "pre-wrap" }}>{editedText}</p>
+            <div style={{ lineHeight: 1.75, whiteSpace: "pre-wrap", fontSize: 15, color: "#1e293b" }}>{editedText}</div>
           )}
         </div>
       )}
 
       {/* PREVIOUS PRESCRIPTIONS & MEDICAL DOCUMENTS CLINICAL ANALYSIS */}
       {documents?.length > 0 && (
-        <div className="card" style={{ marginBottom: 20, border: "1.5px solid #38bdf8", background: "#f0f9ff" }}>
+        <div id="attached-documents-section" className="card" style={{ marginBottom: 20, border: "1.5px solid #38bdf8", background: "#f0f9ff" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <span style={{ fontSize: 20 }}>📋</span>
@@ -914,6 +946,48 @@ export default function PatientDetailPage() {
                       )}
                     </div>
                   </div>
+
+                  {/* Attached Original Document File (Image or PDF) */}
+                  {doc.file_data_url ? (
+                    <div
+                      style={{
+                        background: "#f8fafc",
+                        border: "1px solid #cbd5e1",
+                        borderRadius: 10,
+                        padding: 12,
+                        marginBottom: 14,
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+                        <span style={{ fontSize: 12.5, fontWeight: 700, color: "#0f172a" }}>
+                          📎 Attached Original File: {doc.file_name || (doc.mime_type === "application/pdf" ? "Previous Document.pdf" : "Prescription Image")}
+                        </span>
+                        <a
+                          href={doc.file_data_url}
+                          download={doc.file_name || (doc.mime_type === "application/pdf" ? "document.pdf" : "document.jpg")}
+                          className="btn btn-secondary btn-sm"
+                          style={{ textDecoration: "none", fontSize: 12, padding: "4px 10px" }}
+                        >
+                          ⬇️ Download / Save File
+                        </a>
+                      </div>
+                      {doc.mime_type === "application/pdf" || doc.file_data_url.startsWith("data:application/pdf") ? (
+                        <iframe
+                          src={doc.file_data_url}
+                          title={doc.file_name || "Attached Medical PDF"}
+                          style={{ width: "100%", height: 420, border: "1px solid #cbd5e1", borderRadius: 8, background: "#ffffff" }}
+                        />
+                      ) : (
+                        <a href={doc.file_data_url} target="_blank" rel="noreferrer" title="Click to open full image in new tab">
+                          <img
+                            src={doc.file_data_url}
+                            alt={doc.file_name || "Attached Medical Document"}
+                            style={{ maxWidth: "100%", maxHeight: 380, objectFit: "contain", borderRadius: 8, border: "1px solid #e2e8f0", background: "#ffffff" }}
+                          />
+                        </a>
+                      )}
+                    </div>
+                  ) : null}
 
                   {/* AI Clinical Synopsis / Short Description */}
                   {doc.short_description && (
@@ -992,6 +1066,39 @@ export default function PatientDetailPage() {
                                 </td>
                                 <td style={{ padding: "8px 10px", color: "#64748b", fontSize: 12.5 }}>
                                   {m.instructions || "Standard prescription"}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Extracted Investigations / Lab Tests */}
+                  {doc.extracted_investigations?.length > 0 && (
+                    <div style={{ marginBottom: 14 }}>
+                      <div style={{ fontSize: 12, color: "var(--slate)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 6 }}>
+                        Extracted Investigations / Diagnostic Findings
+                      </div>
+                      <div style={{ overflowX: "auto" }}>
+                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                          <thead>
+                            <tr style={{ background: "#f8fafc", textAlign: "left", color: "#475569", borderBottom: "1px solid #e2e8f0" }}>
+                              <th style={{ padding: "8px 10px" }}>Test / Investigation</th>
+                              <th style={{ padding: "8px 10px" }}>Result</th>
+                              <th style={{ padding: "8px 10px" }}>Unit</th>
+                              <th style={{ padding: "8px 10px" }}>Status / Flag</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {doc.extracted_investigations.map((inv, ii) => (
+                              <tr key={ii} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                                <td style={{ padding: "8px 10px", fontWeight: 600, color: "#0f172a" }}>🧪 {inv.test_name}</td>
+                                <td style={{ padding: "8px 10px", color: "#334155" }}>{inv.value ?? "—"}</td>
+                                <td style={{ padding: "8px 10px", color: "#64748b" }}>{inv.unit || "—"}</td>
+                                <td style={{ padding: "8px 10px", color: inv.flag && inv.flag !== "normal" ? "#b91c1c" : "#047857", fontWeight: 600 }}>
+                                  {inv.flag || "normal"}
                                 </td>
                               </tr>
                             ))}

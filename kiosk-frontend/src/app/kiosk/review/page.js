@@ -6,6 +6,20 @@ import { getClinicalSummary, generateFinalSummary } from "@/lib/api";
 import { clearActiveSession, loadActiveSession, saveActiveSession, upsertQueueEntry } from "@/lib/registry";
 import RedFlagBanner from "@/components/RedFlagBanner";
 
+function slimSummaryForStorage(summaryObj) {
+  if (!summaryObj || !Array.isArray(summaryObj.documents)) return summaryObj;
+  return {
+    ...summaryObj,
+    documents: summaryObj.documents.map((doc) => {
+      if (doc?.file_data_url && doc.file_data_url.length > 350000) {
+        const { file_data_url, ...rest } = doc;
+        return { ...rest, file_omitted_from_local_cache: true };
+      }
+      return doc;
+    }),
+  };
+}
+
 export default function ReviewPage() {
   const router = useRouter();
   const [sessionId, setSessionId] = useState(null);
@@ -33,7 +47,9 @@ export default function ReviewPage() {
       }
       const merged = await generateFinalSummary(id, clinicalHistory, lang);
       setSummary(merged);
-      saveActiveSession({ finalMergedSummary: merged });
+      try {
+        saveActiveSession({ finalMergedSummary: slimSummaryForStorage(merged) });
+      } catch (_) {}
     } catch (err) {
       setError(err.message);
     } finally {
@@ -53,12 +69,23 @@ export default function ReviewPage() {
   }, [router, loadSummary]);
 
   function handleSubmit() {
-    upsertQueueEntry(sessionId, {
-      status: "ready_for_doctor",
-      summary,
-      department,
-      redFlags: summary?.red_flags || [],
-    });
+    const compactSummary = slimSummaryForStorage(summary);
+    try {
+      upsertQueueEntry(sessionId, {
+        status: "ready_for_doctor",
+        summary: compactSummary,
+        department,
+        redFlags: summary?.red_flags || [],
+      });
+    } catch (_) {
+      const bareSummary = summary ? { ...summary, documents: (summary.documents || []).map(({ file_data_url, ...rest }) => rest) } : summary;
+      upsertQueueEntry(sessionId, {
+        status: "ready_for_doctor",
+        summary: bareSummary,
+        department,
+        redFlags: summary?.red_flags || [],
+      });
+    }
     setDone(true);
   }
 
@@ -273,6 +300,30 @@ export default function ReviewPage() {
                     🧠 <strong>AI Synopsis:</strong> {d.short_description}
                   </div>
                 )}
+                {d.file_data_url && (
+                  <div style={{ marginTop: 6, marginBottom: 6 }}>
+                    {d.mime_type === "application/pdf" || d.file_data_url.startsWith("data:application/pdf") ? (
+                      <a
+                        href={d.file_data_url}
+                        download={d.file_name || "document.pdf"}
+                        style={{ display: "inline-block", fontSize: 12, fontWeight: 600, color: "#1d4ed8", textDecoration: "underline" }}
+                      >
+                        📄 Attached PDF: {d.file_name || "Previous Document.pdf"} (Sent to Doctor)
+                      </a>
+                    ) : (
+                      <div>
+                        <div style={{ fontSize: 11.5, color: "#475569", marginBottom: 4 }}>
+                          📎 Attached Copy ({d.file_name || "Document Image"}):
+                        </div>
+                        <img
+                          src={d.file_data_url}
+                          alt={d.file_name || "Attached document"}
+                          style={{ maxWidth: 220, maxHeight: 140, borderRadius: 6, border: "1px solid #cbd5e1" }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
                 {d.extracted_diagnoses?.length > 0 && (
                   <div style={{ fontSize: 12, color: "#92400e", marginTop: 4 }}>
                     <strong>🩺 Diagnoses:</strong> {d.extracted_diagnoses.join(", ")}
@@ -289,11 +340,11 @@ export default function ReviewPage() {
         </div>
       )}
 
-      {/* Clinical SOAP Summary Text */}
+      {/* Clinical Narrative Summary Text */}
       <div className="card" style={{ marginBottom: 18, borderRadius: "14px" }}>
-        <div style={{ display: "flex", align: "center", justifyContent: "space-between", marginBottom: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
           <div style={{ fontSize: 13, fontWeight: 700, color: "var(--navy)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-            {T("Clinical SOAP Summary for Doctor", "डॉक्टर के लिए क्लिनिकल रिपोर्ट", "மருத்துவருக்கான மருத்துவ சுருக்கம்")}
+            {T("Clinical Narrative Summary for Doctor", "डॉक्टर के लिए क्लिनिकल सारांश", "மருத்துவருக்கான மருத்துவ சுருக்கம்")}
           </div>
           <span style={{ fontSize: 12, color: "var(--slate-soft)" }}>AI-generated · Doctor verified</span>
         </div>
